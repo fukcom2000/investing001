@@ -1,0 +1,2850 @@
+<!DOCTYPE html>
+<html lang="zh-HK" class="dark"><head><base href="https://1871452577-atari-embeds.googleusercontent.com/embeds/554f96c82c1e6a3f22ba78ca88b7dd4e/inner-frame-minified.html?jsh=m%3B%2F_%2Fscs%2Fabc-static%2F_%2Fjs%2Fk%3Dgapi.lb.en.smUXTMp7CeY.O%2Fd%3D1%2Frs%3DAHpOoo_-UMASGI-dbLvJPxfO6N46l3l46A%2Fm%3D__features__" target="_blank">
+      <script>
+        (function() {
+          if (window.__atariInitRender) {
+            window.__atariInitRender(false);
+            return;
+          }
+          var isLiquid = false;
+          var guardsInstalled = false;
+          var LOCAL_DOWNLOAD_URL_RE = /^(?:blob|data):/i;
+          var PROTOCOL_RELATIVE_RE = /^[\/\\]{2}/;
+          var FORBIDDEN_TAG_RE = /^(?:iframe|frame|object|embed)$/i;
+          var XLINK_NS = 'http://www.w3.org/1999/xlink';
+          var origPreventDefault = Event.prototype.preventDefault;
+          var origStopPropagation = Event.prototype.stopPropagation;
+          var origStopImmediatePropagation =
+              Event.prototype.stopImmediatePropagation;
+          var origAddEventListener = EventTarget.prototype.addEventListener;
+          var origRemoveEventListener =
+              EventTarget.prototype.removeEventListener;
+          var origWindowStop = window.stop ? window.stop.bind(window) : null;
+          var origElementRemove = Element.prototype.remove;
+          var origGetAttribute = Element.prototype.getAttribute;
+          var origGetAttributeNS = Element.prototype.getAttributeNS;
+          var origHasAttribute = Element.prototype.hasAttribute;
+          var origHasAttributeNS = Element.prototype.hasAttributeNS;
+          var origSetAttribute = Element.prototype.setAttribute;
+          var origSetAttributeNS = Element.prototype.setAttributeNS;
+          var origSetAttributeNode = Element.prototype.setAttributeNode;
+          var origSetAttributeNodeNS = Element.prototype.setAttributeNodeNS;
+          var origRemoveAttribute = Element.prototype.removeAttribute;
+          var origRemoveAttributeNS = Element.prototype.removeAttributeNS;
+          var origComposedPath = Event.prototype.composedPath;
+          var origCreateElement = Document.prototype.createElement;
+          var origCreateElementNS = Document.prototype.createElementNS;
+          var validatingEvents =
+              typeof WeakSet !== 'undefined' ? new WeakSet() : null;
+          var activeDeferredListeners = null;
+          var inProgrammaticClick = 0;
+
+          function isLinkElement(el) {
+            var tag = el && el.tagName && el.tagName.toLowerCase();
+            return tag === 'a' || tag === 'area';
+          }
+
+          function hasLinkHref(link) {
+            return origHasAttribute.call(link, 'href') ||
+                origHasAttributeNS.call(link, XLINK_NS, 'href');
+          }
+
+          // Returns the href of an HTML or SVG link, which may only have the
+          // legacy xlink:href attribute.
+          function getLinkHref(link) {
+            return origGetAttribute.call(link, 'href') ||
+                origGetAttributeNS.call(link, XLINK_NS, 'href');
+          }
+
+          function removeLinkHref(link) {
+            origRemoveAttribute.call(link, 'href');
+            origRemoveAttributeNS.call(link, XLINK_NS, 'href');
+          }
+
+          // Returns whether the link downloads a file that the app created,
+          // which doesn't send data to other sites.
+          function isLocalDownloadLink(link, href) {
+            return origHasAttribute.call(link, 'download') &&
+                LOCAL_DOWNLOAD_URL_RE.test(href);
+          }
+
+          function isRefreshValue(val) {
+            return String(val || '').trim().toLowerCase() === 'refresh';
+          }
+
+          function purgeMetaRefresh(root) {
+            if (!root || !root.querySelectorAll) return;
+            var metas = root.querySelectorAll('meta[http-equiv]');
+            for (var i = 0; i < metas.length; i++) {
+              if (isRefreshValue(
+                  origGetAttribute.call(metas[i], 'http-equiv'))) {
+                origElementRemove.call(metas[i]);
+              }
+            }
+            var frames = root.querySelectorAll('iframe, frame, object, embed');
+            for (var j = 0; j < frames.length; j++) {
+              origElementRemove.call(frames[j]);
+            }
+          }
+
+          function getParentOrHost(node) {
+            if (!node) return null;
+            if (node.parentElement) return node.parentElement;
+            var parent = node.parentNode;
+            return parent && parent.host ? parent.host : null;
+          }
+
+          function findLinkFromNode(startNode, requireHref) {
+            var el = startNode;
+            while (el && el !== document) {
+              if (isLinkElement(el) && (!requireHref || hasLinkHref(el))) {
+                return el;
+              }
+              el = getParentOrHost(el);
+            }
+            return null;
+          }
+
+          function findLinkFromEvent(e) {
+            if (origComposedPath) {
+              try {
+                var path = origComposedPath.call(e);
+                for (var i = 0; i < path.length; i++) {
+                  var node = path[i];
+                  if (isLinkElement(node) && hasLinkHref(node)) {
+                    return node;
+                  }
+                }
+              } catch (err) {}
+            }
+            return findLinkFromNode(e.target, true);
+          }
+
+          // Keeps the app from opening popups, navigating its frame, and
+          // adding meta refresh tags. document.open() keeps the window, its
+          // prototypes, and the document, so these are installed once per
+          // frame rather than on every render.
+          function installNavigationGuards() {
+            try {
+              Object.defineProperty(window, 'open', {
+                value: function() {
+                  return null;
+                },
+                writable: false,
+                configurable: false
+              });
+            } catch (err) {
+              window.open = function() {
+                return null;
+              };
+            }
+            if (window.navigation && window.navigation.addEventListener) {
+              origAddEventListener.call(
+                  window.navigation, 'navigate', function(e) {
+                    if (!e.cancelable || e.destination.sameDocument) return;
+                    if (e.downloadRequest !== null &&
+                        LOCAL_DOWNLOAD_URL_RE.test(e.destination.url)) {
+                      return;
+                    }
+                    origPreventDefault.call(e);
+                  }, true);
+            }
+            var iframeWinDesc = typeof HTMLIFrameElement !== 'undefined' &&
+                Object.getOwnPropertyDescriptor(
+                    HTMLIFrameElement.prototype, 'contentWindow');
+            if (iframeWinDesc && iframeWinDesc.get) {
+              Object.defineProperty(
+                  HTMLIFrameElement.prototype, 'contentWindow', {
+                    get: function() {
+                      return null;
+                    },
+                    configurable: false,
+                    enumerable: true
+                  });
+            }
+            var iframeDocDesc = typeof HTMLIFrameElement !== 'undefined' &&
+                Object.getOwnPropertyDescriptor(
+                    HTMLIFrameElement.prototype, 'contentDocument');
+            if (iframeDocDesc && iframeDocDesc.get) {
+              Object.defineProperty(
+                  HTMLIFrameElement.prototype, 'contentDocument', {
+                    get: function() {
+                      return null;
+                    },
+                    configurable: false,
+                    enumerable: true
+                  });
+            }
+            Document.prototype.createElement = function(tagName, options) {
+              if (FORBIDDEN_TAG_RE.test(String(tagName || ''))) {
+                return origCreateElement.call(this, 'div', options);
+              }
+              return origCreateElement.apply(this, arguments);
+            };
+            if (origCreateElementNS) {
+              Document.prototype.createElementNS = function(ns, qName, opts) {
+                var local = String(qName || '').split(':').pop();
+                if (FORBIDDEN_TAG_RE.test(local)) {
+                  return origCreateElement.call(this, 'div');
+                }
+                return origCreateElementNS.apply(this, arguments);
+              };
+            }
+            var origClick = HTMLElement.prototype.click;
+            HTMLElement.prototype.click = function() {
+              var link = findLinkFromNode(this, true);
+              if (link) {
+                var clickHref = (getLinkHref(link) || '').trim();
+                if (!clickHref.startsWith('#') &&
+                    !isLocalDownloadLink(link, clickHref)) {
+                  return;
+                }
+              }
+              inProgrammaticClick++;
+              try {
+                return origClick.apply(this, arguments);
+              } finally {
+                inProgrammaticClick--;
+              }
+            };
+            function isMetaRefreshAttr(el, name, value) {
+              return el && el.tagName &&
+                  el.tagName.toLowerCase() === 'meta' &&
+                  String(name || '').trim().toLowerCase() === 'http-equiv' &&
+                  isRefreshValue(value);
+            }
+            function validateIfActiveLink(el) {
+              if (!activeDeferredListeners || !isLinkElement(el) ||
+                  !hasLinkHref(el)) {
+                return;
+              }
+              var curHref = (getLinkHref(el) || '').trim();
+              if (!curHref.startsWith('#')) {
+                handleLiquidExternalLink(
+                    activeDeferredListeners.event, el, curHref,
+                    activeDeferredListeners.programmatic);
+              }
+            }
+            Element.prototype.setAttribute = function(name, value) {
+              if (isMetaRefreshAttr(this, name, value)) {
+                origElementRemove.call(this);
+                return;
+              }
+              var res = origSetAttribute.apply(this, arguments);
+              if (String(name || '').toLowerCase() === 'href') {
+                validateIfActiveLink(this);
+              }
+              return res;
+            };
+            if (origSetAttributeNS) {
+              Element.prototype.setAttributeNS = function(ns, name, value) {
+                var local = String(name || '');
+                if (local.includes(':')) local = local.split(':').pop();
+                if (isMetaRefreshAttr(this, local, value)) {
+                  origElementRemove.call(this);
+                  return;
+                }
+                var res = origSetAttributeNS.apply(this, arguments);
+                if (local.toLowerCase() === 'href') {
+                  validateIfActiveLink(this);
+                }
+                return res;
+              };
+            }
+            if (origSetAttributeNode) {
+              Element.prototype.setAttributeNode = function(attr) {
+                if (attr && isMetaRefreshAttr(this, attr.name, attr.value)) {
+                  origElementRemove.call(this);
+                  return null;
+                }
+                var res = origSetAttributeNode.apply(this, arguments);
+                if (attr && String(attr.name || '').toLowerCase() === 'href') {
+                  validateIfActiveLink(this);
+                }
+                return res;
+              };
+            }
+            if (origSetAttributeNodeNS) {
+              Element.prototype.setAttributeNodeNS = function(attr) {
+                var name = attr && (attr.localName || attr.name);
+                if (attr && isMetaRefreshAttr(this, name, attr.value)) {
+                  origElementRemove.call(this);
+                  return null;
+                }
+                var res = origSetAttributeNodeNS.apply(this, arguments);
+                if (String(name || '').toLowerCase() === 'href') {
+                  validateIfActiveLink(this);
+                }
+                return res;
+              };
+            }
+            function wrapHrefSetter(ctor) {
+              if (!ctor || !ctor.prototype) return;
+              var hrefDesc = Object.getOwnPropertyDescriptor(
+                  ctor.prototype, 'href');
+              if (hrefDesc && hrefDesc.set) {
+                Object.defineProperty(ctor.prototype, 'href', {
+                  get: hrefDesc.get,
+                  set: function(value) {
+                    hrefDesc.set.call(this, value);
+                    validateIfActiveLink(this);
+                  },
+                  configurable: true,
+                  enumerable: true
+                });
+              }
+            }
+            if (typeof HTMLAnchorElement !== 'undefined') {
+              wrapHrefSetter(HTMLAnchorElement);
+            }
+            if (typeof HTMLAreaElement !== 'undefined') {
+              wrapHrefSetter(HTMLAreaElement);
+            }
+            if (typeof HTMLMetaElement !== 'undefined') {
+              var desc = Object.getOwnPropertyDescriptor(
+                  HTMLMetaElement.prototype, 'httpEquiv');
+              if (desc && desc.set) {
+                Object.defineProperty(HTMLMetaElement.prototype, 'httpEquiv', {
+                  get: desc.get,
+                  set: function(value) {
+                    if (isRefreshValue(value)) {
+                      origElementRemove.call(this);
+                      return;
+                    }
+                    desc.set.call(this, value);
+                  },
+                  configurable: true,
+                  enumerable: true
+                });
+              }
+            }
+            Event.prototype.stopPropagation = function() {
+              if (validatingEvents && validatingEvents.has(this)) {
+                return;
+              }
+              return origStopPropagation.apply(this, arguments);
+            };
+            Event.prototype.stopImmediatePropagation = function() {
+              if (validatingEvents && validatingEvents.has(this)) {
+                return;
+              }
+              return origStopImmediatePropagation.apply(this, arguments);
+            };
+            var cancelBubbleDesc = Object.getOwnPropertyDescriptor(
+                Event.prototype, 'cancelBubble');
+            if (cancelBubbleDesc && cancelBubbleDesc.set) {
+              Object.defineProperty(Event.prototype, 'cancelBubble', {
+                get: cancelBubbleDesc.get,
+                set: function(val) {
+                  if (val && validatingEvents && validatingEvents.has(this)) {
+                    return;
+                  }
+                  cancelBubbleDesc.set.call(this, val);
+                },
+                configurable: true,
+                enumerable: true
+              });
+            }
+            function wrapAddEventListener(origFn) {
+              return function(type, listener, options) {
+                var res = origFn.apply(this, arguments);
+                if (activeDeferredListeners &&
+                    type === activeDeferredListeners.type) {
+                  origRemoveEventListener.call(
+                      window, activeDeferredListeners.type,
+                      activeDeferredListeners.fn, false);
+                  origAddEventListener.call(
+                      window, activeDeferredListeners.type,
+                      activeDeferredListeners.fn, false);
+                }
+                return res;
+              };
+            }
+            var origWinAdd = window.addEventListener || origAddEventListener;
+            EventTarget.prototype.addEventListener =
+                wrapAddEventListener(origAddEventListener);
+            if (typeof Window !== 'undefined' && Window.prototype) {
+              try {
+                Window.prototype.addEventListener =
+                    wrapAddEventListener(origWinAdd);
+              } catch (err) {}
+            }
+            try {
+              window.addEventListener = wrapAddEventListener(origWinAdd);
+            } catch (err) {}
+            function observeMutations(target) {
+              if (!target || typeof MutationObserver === 'undefined') return;
+              new MutationObserver(function(mutations) {
+                if (activeDeferredListeners) {
+                  for (var i = 0; i < mutations.length; i++) {
+                    var m = mutations[i];
+                    if (m.type === 'attributes' &&
+                        isLinkElement(m.target) &&
+                        hasLinkHref(m.target)) {
+                      var mHref = (getLinkHref(m.target) || '').trim();
+                      if (!mHref.startsWith('#')) {
+                        handleLiquidExternalLink(
+                            activeDeferredListeners.event, m.target, mHref,
+                            activeDeferredListeners.programmatic);
+                      }
+                    }
+                  }
+                }
+                purgeMetaRefresh(target);
+              }).observe(target, {
+                childList: true,
+                subtree: true,
+                attributes: true,
+                attributeFilter: ['http-equiv', 'href']
+              });
+            }
+            observeMutations(document);
+            if (Element.prototype.attachShadow) {
+              var origAttachShadow = Element.prototype.attachShadow;
+              Element.prototype.attachShadow = function() {
+                var sr = origAttachShadow.apply(this, arguments);
+                observeMutations(sr);
+                return sr;
+              };
+            }
+          }
+
+          // Returns the URL of an absolute or protocol-relative href, or null.
+          function parseAbsoluteUrl(href) {
+            var candidate =
+                PROTOCOL_RELATIVE_RE.test(href) ? 'https:' + href : href;
+            try {
+              return new URL(candidate);
+            } catch (err) {
+              return null;
+            }
+          }
+
+          // Opens the link in a new tab through the Google redirector, which
+          // warns users before they leave for another site.
+          function routeThroughRedirector(link, url) {
+            var redirectUrl = url.href;
+            if (url.origin !== 'https://www.google.com' ||
+                url.pathname !== '/url' ||
+                !url.searchParams.has('q')) {
+              redirectUrl = 'https://www.google.com/url?q=' +
+                  encodeURIComponent(url.href);
+            }
+            origSetAttribute.call(link, 'href', redirectUrl);
+            origRemoveAttributeNS.call(link, XLINK_NS, 'href');
+            origSetAttribute.call(link, 'target', '_blank');
+            origSetAttribute.call(link, 'rel', 'noopener noreferrer');
+          }
+
+          // Lets Liquid App links open web pages only through the redirector,
+          // and blocks links with other protocols, such as javascript:.
+          // Context menu events rewrite or remove the link attribute so that
+          // "Open link in new tab" also goes through the redirector or is
+          // disabled.
+          function handleLiquidExternalLink(e, link, href, programmatic) {
+            if (isLocalDownloadLink(link, href)) return;
+            if (programmatic || inProgrammaticClick > 0) {
+              removeLinkHref(link);
+              origPreventDefault.call(e);
+              origStopPropagation.call(e);
+              return;
+            }
+            var url = parseAbsoluteUrl(href);
+            var protocol = url ? url.protocol : '';
+            if (protocol === 'http:' || protocol === 'https:') {
+              routeThroughRedirector(link, url);
+            } else if (protocol !== 'mailto:' && protocol !== 'tel:') {
+              if (e.type === 'contextmenu') {
+                removeLinkHref(link);
+              } else {
+                origPreventDefault.call(e);
+                origStopPropagation.call(e);
+              }
+            }
+          }
+
+          function validateLiquidLinkAfterBubble(e, anchor, programmatic) {
+            if (validatingEvents) {
+              validatingEvents.add(e);
+            }
+            var state = {
+              type: e.type,
+              fn: onBubble,
+              event: e,
+              programmatic: programmatic
+            };
+            activeDeferredListeners = state;
+            function checkTarget(ev) {
+              var targetLink = anchor || findLinkFromEvent(ev);
+              if (!targetLink || !hasLinkHref(targetLink)) return;
+              var latestHref = (getLinkHref(targetLink) || '').trim();
+              if (!latestHref.startsWith('#')) {
+                handleLiquidExternalLink(
+                    ev, targetLink, latestHref, programmatic);
+              }
+            }
+            Promise.resolve().then(function() {
+              checkTarget(e);
+              if (activeDeferredListeners === state) {
+                activeDeferredListeners = null;
+              }
+            });
+            function onBubble(ev) {
+              origRemoveEventListener.call(window, ev.type, onBubble, false);
+              checkTarget(ev);
+            }
+            origAddEventListener.call(window, e.type, onBubble, false);
+          }
+
+          function handleLinkClick(e) {
+            var programmatic = inProgrammaticClick > 0;
+            // Find the nearest ancestor link (handles nested icons, spans,
+            // svgs, and shadow DOM).
+            var anchor = findLinkFromEvent(e);
+            if (!anchor) {
+              if (isLiquid) {
+                validateLiquidLinkAfterBubble(e, null, programmatic);
+              }
+              return;
+            }
+
+            if (isLiquid) {
+              validateLiquidLinkAfterBubble(e, anchor, programmatic);
+            }
+            var href = (getLinkHref(anchor) || '').trim();
+            if (!href.startsWith('#')) {
+              if (isLiquid) {
+                handleLiquidExternalLink(e, anchor, href, programmatic);
+              }
+              return;
+            }
+            if (e.type === 'contextmenu') return;
+
+            // Prevent default <base target="_blank"> navigation to a new blank tab.
+            origPreventDefault.call(e);
+            if (!isLiquid) {
+              origStopPropagation.call(e);
+            }
+
+            // Handle empty anchor or top anchor.
+            if (href === '#' || href === '#top') {
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+              return;
+            }
+
+            // Resolve target element by id, falling back to legacy name attribute.
+            var targetId = href.slice(1);
+            try {
+              targetId = decodeURIComponent(targetId);
+            } catch (err) {}
+
+            var targetEl = document.getElementById(targetId);
+            if (!targetEl) {
+              try {
+                var escaped = window.CSS && CSS.escape ? CSS.escape(targetId) : targetId.replace(/["\\]/g, '\\$&');
+                targetEl = document.querySelector('[name="' + escaped + '"]');
+              } catch (err) {}
+            }
+
+            // Smoothly scroll to the target within the embed and update URL hash history.
+            if (targetEl) {
+              targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              if (window.history && window.history.pushState) {
+                window.history.pushState(null, '', href);
+              }
+            }
+          }
+
+          function initRender(nextIsLiquid) {
+            isLiquid = isLiquid || !!nextIsLiquid;
+            if (isLiquid) {
+              if (!guardsInstalled) {
+                guardsInstalled = true;
+                installNavigationGuards();
+              } else {
+                try {
+                  window.addEventListener =
+                      EventTarget.prototype.addEventListener;
+                } catch (err) {}
+              }
+              // document.open() removes the window's listeners, so this is
+              // added on every render.
+              origAddEventListener.call(window, 'beforeunload', function(e) {
+                origPreventDefault.call(e);
+                if (origWindowStop) {
+                  origWindowStop();
+                }
+              }, true);
+              purgeMetaRefresh(document);
+            }
+            // Listen during capturing phase to preempt <base target="_blank">.
+            origAddEventListener.call(
+                document, 'click', handleLinkClick, true);
+            if (isLiquid) {
+              origAddEventListener.call(
+                  document, 'auxclick', handleLinkClick, true);
+              origAddEventListener.call(
+                  document, 'contextmenu', handleLinkClick, true);
+            }
+          }
+
+          try {
+            Object.defineProperty(window, '__atariInitRender', {
+              value: initRender,
+              writable: false,
+              configurable: false
+            });
+          } catch (err) {
+            window.__atariInitRender = initRender;
+          }
+          initRender(false);
+        })();
+      </script>
+    
+
+
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>QuantPulse Pro — 美股機構級圖表分析與 ATR 條件單終端</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- TradingView Lightweight Charts (Standalone Production v4.1.3) -->
+  <script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-base: #0b0e14;
+      --bg-panel: #131722;
+      --bg-elevated: #1e222d;
+      --border-color: #2a2e39;
+      --text-main: #d1d4dc;
+      --text-muted: #787b86;
+      --up-color: #26a69a;
+      --down-color: #ef5350;
+      --accent-blue: #2962ff;
+      --poc-pink: #ec4899;
+    }
+    body {
+      background-color: var(--bg-base);
+      color: var(--text-main);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      overflow-x: hidden;
+      user-select: none;
+    }
+    .font-mono-num {
+      font-family: 'JetBrains Mono', monospace;
+      font-variant-numeric: tabular-nums;
+    }
+    /* Custom Scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0b0e14;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #2a2e39;
+      border-radius: 3px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #363c4e;
+    }
+    /* Range Slider Styling */
+    input[type=range] {
+      -webkit-appearance: none;
+      background: transparent;
+    }
+    input[type=range]::-webkit-slider-runnable-track {
+      height: 5px;
+      border-radius: 3px;
+      background: #2a2e39;
+    }
+    input[type=range]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      height: 14px;
+      width: 14px;
+      border-radius: 50%;
+      background: #2962ff;
+      cursor: pointer;
+      margin-top: -4.5px;
+      box-shadow: 0 0 6px rgba(41, 98, 255, 0.6);
+    }
+    @keyframes pulse-dot {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.92); }
+    }
+    .live-dot {
+      animation: pulse-dot 1.6s infinite ease-in-out;
+    }
+  </style>
+<style>*, ::before, ::after{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgb(59 130 246 / 0.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }::backdrop{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgb(59 130 246 / 0.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }/* ! tailwindcss v3.4.17 | MIT License | https://tailwindcss.com */*,::after,::before{box-sizing:border-box;border-width:0;border-style:solid;border-color:#e5e7eb}::after,::before{--tw-content:''}:host,html{line-height:1.5;-webkit-text-size-adjust:100%;-moz-tab-size:4;tab-size:4;font-family:ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";font-feature-settings:normal;font-variation-settings:normal;-webkit-tap-highlight-color:transparent}body{margin:0;line-height:inherit}hr{height:0;color:inherit;border-top-width:1px}abbr:where([title]){-webkit-text-decoration:underline dotted;text-decoration:underline dotted}h1,h2,h3,h4,h5,h6{font-size:inherit;font-weight:inherit}a{color:inherit;text-decoration:inherit}b,strong{font-weight:bolder}code,kbd,pre,samp{font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;font-feature-settings:normal;font-variation-settings:normal;font-size:1em}small{font-size:80%}sub,sup{font-size:75%;line-height:0;position:relative;vertical-align:baseline}sub{bottom:-.25em}sup{top:-.5em}table{text-indent:0;border-color:inherit;border-collapse:collapse}button,input,optgroup,select,textarea{font-family:inherit;font-feature-settings:inherit;font-variation-settings:inherit;font-size:100%;font-weight:inherit;line-height:inherit;letter-spacing:inherit;color:inherit;margin:0;padding:0}button,select{text-transform:none}button,input:where([type=button]),input:where([type=reset]),input:where([type=submit]){-webkit-appearance:button;background-color:transparent;background-image:none}:-moz-focusring{outline:auto}:-moz-ui-invalid{box-shadow:none}progress{vertical-align:baseline}::-webkit-inner-spin-button,::-webkit-outer-spin-button{height:auto}[type=search]{-webkit-appearance:textfield;outline-offset:-2px}::-webkit-search-decoration{-webkit-appearance:none}::-webkit-file-upload-button{-webkit-appearance:button;font:inherit}summary{display:list-item}blockquote,dd,dl,figure,h1,h2,h3,h4,h5,h6,hr,p,pre{margin:0}fieldset{margin:0;padding:0}legend{padding:0}menu,ol,ul{list-style:none;margin:0;padding:0}dialog{padding:0}textarea{resize:vertical}input::placeholder,textarea::placeholder{opacity:1;color:#9ca3af}[role=button],button{cursor:pointer}:disabled{cursor:default}audio,canvas,embed,iframe,img,object,svg,video{display:block;vertical-align:middle}img,video{max-width:100%;height:auto}[hidden]:where(:not([hidden=until-found])){display:none}.pointer-events-none{pointer-events:none}.fixed{position:fixed}.absolute{position:absolute}.relative{position:relative}.sticky{position:sticky}.inset-0{inset:0px}.left-1\/2{left:50%}.left-3{left:0.75rem}.top-0{top:0px}.top-2\.5{top:0.625rem}.top-3{top:0.75rem}.z-10{z-index:10}.z-20{z-index:20}.z-30{z-index:30}.z-50{z-index:50}.mb-1{margin-bottom:0.25rem}.ml-0\.5{margin-left:0.125rem}.ml-1{margin-left:0.25rem}.mt-0\.5{margin-top:0.125rem}.block{display:block}.inline-block{display:inline-block}.flex{display:flex}.grid{display:grid}.hidden{display:none}.h-0\.5{height:0.125rem}.h-2{height:0.5rem}.h-44{height:11rem}.h-6{height:1.5rem}.h-full{height:100%}.h-screen{height:100vh}.max-h-72{max-height:18rem}.max-h-\[82vh\]{max-height:82vh}.w-2{width:0.5rem}.w-2\.5{width:0.625rem}.w-24{width:6rem}.w-6{width:1.5rem}.w-\[1px\]{width:1px}.w-full{width:100%}.min-w-0{min-width:0px}.max-w-2xl{max-width:42rem}.flex-1{flex:1 1 0%}.shrink-0{flex-shrink:0}.border-collapse{border-collapse:collapse}.-translate-x-1\/2{--tw-translate-x:-50%;transform:translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}@keyframes ping{75%, 100%{transform:scale(2);opacity:0}}.animate-ping{animation:ping 1s cubic-bezier(0, 0, 0.2, 1) infinite}.cursor-pointer{cursor:pointer}.list-inside{list-style-position:inside}.list-decimal{list-style-type:decimal}.grid-cols-2{grid-template-columns:repeat(2, minmax(0, 1fr))}.grid-cols-3{grid-template-columns:repeat(3, minmax(0, 1fr))}.flex-col{flex-direction:column}.flex-wrap{flex-wrap:wrap}.items-center{align-items:center}.items-baseline{align-items:baseline}.justify-end{justify-content:flex-end}.justify-center{justify-content:center}.justify-between{justify-content:space-between}.gap-1{gap:0.25rem}.gap-1\.5{gap:0.375rem}.gap-2{gap:0.5rem}.gap-2\.5{gap:0.625rem}.gap-3{gap:0.75rem}.gap-4{gap:1rem}.space-y-1 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.25rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.25rem * var(--tw-space-y-reverse))}.space-y-1\.5 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.375rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.375rem * var(--tw-space-y-reverse))}.space-y-2 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.5rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.5rem * var(--tw-space-y-reverse))}.space-y-2\.5 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.625rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.625rem * var(--tw-space-y-reverse))}.space-y-3 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.75rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.75rem * var(--tw-space-y-reverse))}.space-y-3\.5 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.875rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.875rem * var(--tw-space-y-reverse))}.divide-y > :not([hidden]) ~ :not([hidden]){--tw-divide-y-reverse:0;border-top-width:calc(1px * calc(1 - var(--tw-divide-y-reverse)));border-bottom-width:calc(1px * var(--tw-divide-y-reverse))}.divide-\[\#2a2e39\] > :not([hidden]) ~ :not([hidden]){--tw-divide-opacity:1;border-color:rgb(42 46 57 / var(--tw-divide-opacity, 1))}.overflow-auto{overflow:auto}.overflow-hidden{overflow:hidden}.overflow-x-auto{overflow-x:auto}.overflow-y-auto{overflow-y:auto}.rounded{border-radius:0.25rem}.rounded-full{border-radius:9999px}.rounded-lg{border-radius:0.5rem}.rounded-sm{border-radius:0.125rem}.rounded-xl{border-radius:0.75rem}.border{border-width:1px}.border-b{border-bottom-width:1px}.border-r{border-right-width:1px}.border-t{border-top-width:1px}.border-\[\#2a2e39\]{--tw-border-opacity:1;border-color:rgb(42 46 57 / var(--tw-border-opacity, 1))}.border-blue-500\/30{border-color:rgb(59 130 246 / 0.3)}.border-blue-500\/40{border-color:rgb(59 130 246 / 0.4)}.border-blue-500\/60{border-color:rgb(59 130 246 / 0.6)}.border-emerald-500\/30{border-color:rgb(16 185 129 / 0.3)}.border-emerald-500\/40{border-color:rgb(16 185 129 / 0.4)}.border-pink-500\/30{border-color:rgb(236 72 153 / 0.3)}.border-purple-500\/40{border-color:rgb(168 85 247 / 0.4)}.border-red-500\/30{border-color:rgb(239 68 68 / 0.3)}.bg-\[\#0b0e14\]{--tw-bg-opacity:1;background-color:rgb(11 14 20 / var(--tw-bg-opacity, 1))}.bg-\[\#0b0e14\]\/90{background-color:rgb(11 14 20 / 0.9)}.bg-\[\#0e121a\]{--tw-bg-opacity:1;background-color:rgb(14 18 26 / var(--tw-bg-opacity, 1))}.bg-\[\#131722\]{--tw-bg-opacity:1;background-color:rgb(19 23 34 / var(--tw-bg-opacity, 1))}.bg-\[\#131722\]\/85{background-color:rgb(19 23 34 / 0.85)}.bg-\[\#131722\]\/95{background-color:rgb(19 23 34 / 0.95)}.bg-\[\#181d2a\]{--tw-bg-opacity:1;background-color:rgb(24 29 42 / var(--tw-bg-opacity, 1))}.bg-\[\#1e222d\]{--tw-bg-opacity:1;background-color:rgb(30 34 45 / var(--tw-bg-opacity, 1))}.bg-\[\#2962ff\]{--tw-bg-opacity:1;background-color:rgb(41 98 255 / var(--tw-bg-opacity, 1))}.bg-\[\#2a2e39\]{--tw-bg-opacity:1;background-color:rgb(42 46 57 / var(--tw-bg-opacity, 1))}.bg-amber-400{--tw-bg-opacity:1;background-color:rgb(251 191 36 / var(--tw-bg-opacity, 1))}.bg-amber-500\/20{background-color:rgb(245 158 11 / 0.2)}.bg-black\/75{background-color:rgb(0 0 0 / 0.75)}.bg-blue-400{--tw-bg-opacity:1;background-color:rgb(96 165 250 / var(--tw-bg-opacity, 1))}.bg-blue-500{--tw-bg-opacity:1;background-color:rgb(59 130 246 / var(--tw-bg-opacity, 1))}.bg-blue-500\/10{background-color:rgb(59 130 246 / 0.1)}.bg-blue-500\/15{background-color:rgb(59 130 246 / 0.15)}.bg-blue-500\/20{background-color:rgb(59 130 246 / 0.2)}.bg-blue-600{--tw-bg-opacity:1;background-color:rgb(37 99 235 / var(--tw-bg-opacity, 1))}.bg-cyan-400{--tw-bg-opacity:1;background-color:rgb(34 211 238 / var(--tw-bg-opacity, 1))}.bg-emerald-400{--tw-bg-opacity:1;background-color:rgb(52 211 153 / var(--tw-bg-opacity, 1))}.bg-emerald-500\/10{background-color:rgb(16 185 129 / 0.1)}.bg-emerald-500\/15{background-color:rgb(16 185 129 / 0.15)}.bg-emerald-500\/20{background-color:rgb(16 185 129 / 0.2)}.bg-emerald-500\/80{background-color:rgb(16 185 129 / 0.8)}.bg-emerald-600{--tw-bg-opacity:1;background-color:rgb(5 150 105 / var(--tw-bg-opacity, 1))}.bg-pink-500{--tw-bg-opacity:1;background-color:rgb(236 72 153 / var(--tw-bg-opacity, 1))}.bg-pink-500\/20{background-color:rgb(236 72 153 / 0.2)}.bg-purple-500\/20{background-color:rgb(168 85 247 / 0.2)}.bg-rose-500\/80{background-color:rgb(244 63 94 / 0.8)}.bg-red-500\/15{background-color:rgb(239 68 68 / 0.15)}.bg-gradient-to-b{background-image:linear-gradient(to bottom, var(--tw-gradient-stops))}.bg-gradient-to-br{background-image:linear-gradient(to bottom right, var(--tw-gradient-stops))}.bg-gradient-to-r{background-image:linear-gradient(to right, var(--tw-gradient-stops))}.from-\[\#1a2030\]{--tw-gradient-from:#1a2030 var(--tw-gradient-from-position);--tw-gradient-to:rgb(26 32 48 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.from-blue-600{--tw-gradient-from:#2563eb var(--tw-gradient-from-position);--tw-gradient-to:rgb(37 99 235 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.from-purple-600{--tw-gradient-from:#9333ea var(--tw-gradient-from-position);--tw-gradient-to:rgb(147 51 234 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.from-purple-900\/30{--tw-gradient-from:rgb(88 28 135 / 0.3) var(--tw-gradient-from-position);--tw-gradient-to:rgb(88 28 135 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.to-\[\#141824\]{--tw-gradient-to:#141824 var(--tw-gradient-to-position)}.to-indigo-600{--tw-gradient-to:#4f46e5 var(--tw-gradient-to-position)}.to-indigo-900\/30{--tw-gradient-to:rgb(49 46 129 / 0.3) var(--tw-gradient-to-position)}.p-0\.5{padding:0.125rem}.p-1{padding:0.25rem}.p-2{padding:0.5rem}.p-2\.5{padding:0.625rem}.p-3{padding:0.75rem}.p-3\.5{padding:0.875rem}.p-4{padding:1rem}.px-1\.5{padding-left:0.375rem;padding-right:0.375rem}.px-2{padding-left:0.5rem;padding-right:0.5rem}.px-2\.5{padding-left:0.625rem;padding-right:0.625rem}.px-3{padding-left:0.75rem;padding-right:0.75rem}.px-3\.5{padding-left:0.875rem;padding-right:0.875rem}.px-4{padding-left:1rem;padding-right:1rem}.py-0\.5{padding-top:0.125rem;padding-bottom:0.125rem}.py-1{padding-top:0.25rem;padding-bottom:0.25rem}.py-1\.5{padding-top:0.375rem;padding-bottom:0.375rem}.py-2{padding-top:0.5rem;padding-bottom:0.5rem}.py-2\.5{padding-top:0.625rem;padding-bottom:0.625rem}.py-3{padding-top:0.75rem;padding-bottom:0.75rem}.pb-2{padding-bottom:0.5rem}.pr-2{padding-right:0.5rem}.pt-1{padding-top:0.25rem}.text-left{text-align:left}.text-center{text-align:center}.text-right{text-align:right}.text-\[10px\]{font-size:10px}.text-\[11px\]{font-size:11px}.text-base{font-size:1rem;line-height:1.5rem}.text-lg{font-size:1.125rem;line-height:1.75rem}.text-sm{font-size:0.875rem;line-height:1.25rem}.text-xs{font-size:0.75rem;line-height:1rem}.font-bold{font-weight:700}.font-medium{font-weight:500}.font-normal{font-weight:400}.font-semibold{font-weight:600}.uppercase{text-transform:uppercase}.leading-relaxed{line-height:1.625}.tracking-tight{letter-spacing:-0.025em}.text-amber-300{--tw-text-opacity:1;color:rgb(252 211 77 / var(--tw-text-opacity, 1))}.text-amber-400{--tw-text-opacity:1;color:rgb(251 191 36 / var(--tw-text-opacity, 1))}.text-blue-300{--tw-text-opacity:1;color:rgb(147 197 253 / var(--tw-text-opacity, 1))}.text-blue-400{--tw-text-opacity:1;color:rgb(96 165 250 / var(--tw-text-opacity, 1))}.text-cyan-300{--tw-text-opacity:1;color:rgb(103 232 249 / var(--tw-text-opacity, 1))}.text-cyan-400{--tw-text-opacity:1;color:rgb(34 211 238 / var(--tw-text-opacity, 1))}.text-emerald-300{--tw-text-opacity:1;color:rgb(110 231 183 / var(--tw-text-opacity, 1))}.text-emerald-400{--tw-text-opacity:1;color:rgb(52 211 153 / var(--tw-text-opacity, 1))}.text-gray-200{--tw-text-opacity:1;color:rgb(229 231 235 / var(--tw-text-opacity, 1))}.text-gray-300{--tw-text-opacity:1;color:rgb(209 213 219 / var(--tw-text-opacity, 1))}.text-gray-400{--tw-text-opacity:1;color:rgb(156 163 175 / var(--tw-text-opacity, 1))}.text-pink-300{--tw-text-opacity:1;color:rgb(249 168 212 / var(--tw-text-opacity, 1))}.text-pink-400{--tw-text-opacity:1;color:rgb(244 114 182 / var(--tw-text-opacity, 1))}.text-purple-300{--tw-text-opacity:1;color:rgb(216 180 254 / var(--tw-text-opacity, 1))}.text-red-400{--tw-text-opacity:1;color:rgb(248 113 113 / var(--tw-text-opacity, 1))}.text-white{--tw-text-opacity:1;color:rgb(255 255 255 / var(--tw-text-opacity, 1))}.text-red-300{--tw-text-opacity:1;color:rgb(252 165 165 / var(--tw-text-opacity, 1))}.accent-blue-500{accent-color:#3b82f6}.accent-pink-500{accent-color:#ec4899}.shadow{--tw-shadow:0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);--tw-shadow-colored:0 1px 3px 0 var(--tw-shadow-color), 0 1px 2px -1px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-2xl{--tw-shadow:0 25px 50px -12px rgb(0 0 0 / 0.25);--tw-shadow-colored:0 25px 50px -12px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-inner{--tw-shadow:inset 0 2px 4px 0 rgb(0 0 0 / 0.05);--tw-shadow-colored:inset 0 2px 4px 0 var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-lg{--tw-shadow:0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);--tw-shadow-colored:0 10px 15px -3px var(--tw-shadow-color), 0 4px 6px -4px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-sm{--tw-shadow:0 1px 2px 0 rgb(0 0 0 / 0.05);--tw-shadow-colored:0 1px 2px 0 var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-blue-600\/25{--tw-shadow-color:rgb(37 99 235 / 0.25);--tw-shadow:var(--tw-shadow-colored)}.outline-none{outline:2px solid transparent;outline-offset:2px}.backdrop-blur-sm{--tw-backdrop-blur:blur(4px);-webkit-backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia);backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia)}.transition{transition-property:color, background-color, border-color, fill, stroke, opacity, box-shadow, transform, filter, -webkit-text-decoration-color, -webkit-backdrop-filter;transition-property:color, background-color, border-color, text-decoration-color, fill, stroke, opacity, box-shadow, transform, filter, backdrop-filter;transition-property:color, background-color, border-color, text-decoration-color, fill, stroke, opacity, box-shadow, transform, filter, backdrop-filter, -webkit-text-decoration-color, -webkit-backdrop-filter;transition-timing-function:cubic-bezier(0.4, 0, 0.2, 1);transition-duration:150ms}.hover\:border-gray-600:hover{--tw-border-opacity:1;border-color:rgb(75 85 99 / var(--tw-border-opacity, 1))}.hover\:bg-\[\#1e222d\]:hover{--tw-bg-opacity:1;background-color:rgb(30 34 45 / var(--tw-bg-opacity, 1))}.hover\:bg-\[\#2a2e39\]:hover{--tw-bg-opacity:1;background-color:rgb(42 46 57 / var(--tw-bg-opacity, 1))}.hover\:bg-blue-500:hover{--tw-bg-opacity:1;background-color:rgb(59 130 246 / var(--tw-bg-opacity, 1))}.hover\:bg-emerald-500:hover{--tw-bg-opacity:1;background-color:rgb(16 185 129 / var(--tw-bg-opacity, 1))}.hover\:bg-emerald-500\/25:hover{background-color:rgb(16 185 129 / 0.25)}.hover\:bg-red-500\/20:hover{background-color:rgb(239 68 68 / 0.2)}.hover\:bg-\[\#1a2030\]:hover{--tw-bg-opacity:1;background-color:rgb(26 32 48 / var(--tw-bg-opacity, 1))}.hover\:bg-red-500\/30:hover{background-color:rgb(239 68 68 / 0.3)}.hover\:from-blue-500:hover{--tw-gradient-from:#3b82f6 var(--tw-gradient-from-position);--tw-gradient-to:rgb(59 130 246 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.hover\:from-purple-500:hover{--tw-gradient-from:#a855f7 var(--tw-gradient-from-position);--tw-gradient-to:rgb(168 85 247 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.hover\:to-indigo-500:hover{--tw-gradient-to:#6366f1 var(--tw-gradient-to-position)}.hover\:text-red-300:hover{--tw-text-opacity:1;color:rgb(252 165 165 / var(--tw-text-opacity, 1))}.hover\:text-white:hover{--tw-text-opacity:1;color:rgb(255 255 255 / var(--tw-text-opacity, 1))}.hover\:underline:hover{-webkit-text-decoration-line:underline;text-decoration-line:underline}.focus\:border-blue-500:focus{--tw-border-opacity:1;border-color:rgb(59 130 246 / var(--tw-border-opacity, 1))}@media (min-width: 640px){.sm\:inline{display:inline}}@media (min-width: 1024px){.lg\:w-\[390px\]{width:390px}.lg\:flex-row{flex-direction:row}}@media (min-width: 1280px){.xl\:inline{display:inline}.xl\:w-\[420px\]{width:420px}}</style></head>
+<body class="h-screen flex flex-col overflow-hidden text-xs">
+
+  <!-- ==================== 1. TOP NAVIGATION & REAL-TIME METRICS BAR ==================== -->
+  <header class="bg-[#131722] border-b border-[#2a2e39] px-3 py-2 flex flex-wrap items-center justify-between gap-2 shrink-0 z-20">
+    <!-- Left: Brand + Quick Tickers + Search -->
+    <div class="flex items-center gap-2 flex-wrap">
+      <div class="flex items-center gap-1.5 pr-2 border-r border-[#2a2e39]">
+        <div class="w-6 h-6 rounded bg-gradient-to-br from-blue-600 to-indigo-600 flex items-center justify-center font-bold text-white shadow">
+          QP
+        </div>
+        <span class="font-bold text-sm tracking-tight text-white hidden sm:inline">QuantPulse</span>
+        <span class="text-[10px] px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-400 border border-blue-500/30 font-mono-num">PRO</span>
+      </div>
+
+      <!-- Ticker Quick Buttons -->
+      <div class="flex items-center gap-1" id="tickerButtons">
+        <button onclick="switchTicker('AVAV')" data-ticker="AVAV" class="ticker-btn px-2.5 py-1 rounded font-mono-num font-semibold transition bg-[#2962ff] text-white shadow-sm">AVAV</button>
+        <button onclick="switchTicker('NVDA')" data-ticker="NVDA" class="ticker-btn px-2.5 py-1 rounded font-mono-num font-semibold transition bg-[#1e222d] text-gray-300 hover:bg-[#2a2e39]">NVDA</button>
+        <button onclick="switchTicker('TSLA')" data-ticker="TSLA" class="ticker-btn px-2.5 py-1 rounded font-mono-num font-semibold transition bg-[#1e222d] text-gray-300 hover:bg-[#2a2e39]">TSLA</button>
+        <button onclick="switchTicker('PLTR')" data-ticker="PLTR" class="ticker-btn px-2.5 py-1 rounded font-mono-num font-semibold transition bg-[#1e222d] text-gray-300 hover:bg-[#2a2e39]">PLTR</button>
+        <button onclick="switchTicker('SMCI')" data-ticker="SMCI" class="ticker-btn px-2.5 py-1 rounded font-mono-num font-semibold transition bg-[#1e222d] text-gray-300 hover:bg-[#2a2e39]">SMCI</button>
+      </div>
+
+      <!-- Custom Search Input -->
+      <div class="relative flex items-center">
+        <input id="customTickerInput" type="text" placeholder="輸入代碼..." class="w-24 bg-[#0b0e14] border border-[#2a2e39] focus:border-blue-500 rounded px-2 py-1 text-white font-mono-num uppercase outline-none" onkeydown="if(event.key==='Enter') handleCustomSearch()">
+        <button onclick="handleCustomSearch()" class="ml-1 px-2 py-1 bg-[#1e222d] hover:bg-[#2a2e39] text-gray-300 rounded border border-[#2a2e39]">載入</button>
+      </div>
+
+      <!-- Timeframe Selector -->
+      <div class="flex items-center bg-[#0b0e14] p-0.5 rounded border border-[#2a2e39] ml-1" id="tfButtons">
+        <button onclick="changeTimeframe('1m')" data-tf="1m" class="tf-btn px-2 py-0.5 rounded font-mono-num text-gray-400 hover:text-white">1m</button>
+        <button onclick="changeTimeframe('5m')" data-tf="5m" class="tf-btn px-2 py-0.5 rounded font-mono-num text-gray-400 hover:text-white">5m</button>
+        <button onclick="changeTimeframe('15m')" data-tf="15m" class="tf-btn px-2 py-0.5 rounded font-mono-num text-gray-400 hover:text-white">15m</button>
+        <button onclick="changeTimeframe('1H')" data-tf="1H" class="tf-btn px-2 py-0.5 rounded font-mono-num text-gray-400 hover:text-white">1H</button>
+        <button onclick="changeTimeframe('1D')" data-tf="1D" class="tf-btn px-2 py-0.5 rounded font-mono-num bg-[#2962ff] text-white font-semibold">1D</button>
+      </div>
+
+      <!-- Extended Hours Toggle -->
+      <label class="flex items-center gap-1.5 cursor-pointer bg-[#1e222d] px-2 py-1 rounded border border-[#2a2e39] hover:border-gray-600">
+        <input type="checkbox" id="extHoursToggle" checked="" onchange="toggleExtendedHours()" class="accent-blue-500 rounded">
+        <span class="text-[11px] text-gray-300">盤前盤後 (Ext)</span>
+      </label>
+    </div>
+
+    <!-- Center: Live Quant Metrics Strip -->
+    <div class="flex items-center gap-4 overflow-x-auto py-0.5">
+      <div>
+        <div class="text-[10px] text-gray-400" id="topCompanyName">AeroVironment, Inc. (國防無人機 / 滯空彈藥)</div>
+        <div class="flex items-baseline gap-1.5">
+          <span class="text-base font-bold font-mono-num text-white" id="topPrice">$236.94</span>
+          <span class="font-mono-num font-semibold text-red-400" id="topChange">-2.24%</span>
+        </div>
+      </div>
+
+      <div class="h-6 w-[1px] bg-[#2a2e39]"></div>
+
+      <div>
+        <div class="text-[10px] text-gray-400">14D ATR (波動率)</div>
+        <div class="font-mono-num font-semibold text-amber-400" id="topAtr">$7.50 <span class="text-[10px] text-gray-400">(3.16%)</span></div>
+      </div>
+
+      <div>
+        <div class="text-[10px] text-gray-400">POC 籌碼控制點</div>
+        <div class="font-mono-num font-semibold text-pink-400" id="topPoc">$186.65</div>
+      </div>
+
+      <div>
+        <div class="text-[10px] text-gray-400">RS 相對強度 (vs SPY)</div>
+      <!-- Right: Live Stream, Local Gateway & Wix Publish Badge -->
+    <div class="flex items-center gap-2">
+      <button id="liveTickBtn" onclick="toggleLiveTick()" class="flex items-center gap-1.5 px-2.5 py-1 rounded bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/25 transition font-medium">
+        <span class="w-2 h-2 rounded-full bg-emerald-400 live-dot" id="liveDot"></span>
+        <span id="liveTickText">實盤跳動模擬: ON</span>
+      </button>
+
+      <button id="gatewayStatusBtn" onclick="openLocalSetupModal()" class="flex items-center gap-1.5 px-2.5 py-1 rounded bg-[#0b0e14] hover:bg-[#1e222d] border border-blue-500/40 text-blue-300 font-mono-num text-[11px] transition" title="點擊設定本機或遠端 HTTPS 網關">
+        <span class="w-2 h-2 rounded-full bg-blue-400" id="gatewayDot"></span>
+        <span id="gatewayStatusText">🔌 網關連線設定</span>
+      </button>
+
+      <button onclick="openWixPublishModal()" class="flex items-center gap-1.5 px-2.5 py-1 rounded bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-semibold text-[11px] shadow transition" title="取得 Wix 嵌入代碼與雲端發佈指南">
+        <span>🌐 發佈至 Wix 網站</span>
+      </button>
+    </div>
+  </div></div></header>
+
+  <!-- ==================== 2. MAIN WORKSPACE (CHART + RIGHT SIDEBAR) ==================== -->
+  <div class="flex-1 flex flex-col lg:flex-row overflow-hidden">
+
+    <!-- LEFT / CENTER COLUMN: Interactive Chart + Bottom Working Orders Table -->
+    <div class="flex-1 flex flex-col min-w-0 border-r border-[#2a2e39] overflow-hidden">
+
+      <!-- Chart Sub-Toolbar (Indicator Legend & Click-to-Trade Hint) -->
+      <div class="bg-[#0e121a] border-b border-[#2a2e39] px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+        <div class="flex items-center gap-3 flex-wrap font-mono-num">
+          <span class="flex items-center gap-1 text-blue-400"><span class="w-2.5 h-0.5 bg-blue-500 inline-block"></span>EMA 20: <b id="legendEma20">--</b></span>
+          <span class="flex items-center gap-1 text-cyan-400"><span class="w-2.5 h-0.5 bg-cyan-400 inline-block"></span>EMA 50: <b id="legendEma50">--</b></span>
+          <span class="flex items-center gap-1 text-amber-400"><span class="w-2.5 h-0.5 bg-amber-400 inline-block"></span>2x ATR 防守線: <b id="legendAtrStop">--</b></span>
+          <span class="flex items-center gap-1 text-pink-400"><span class="w-2.5 h-0.5 bg-pink-500 inline-block"></span>VRVP POC: <b id="legendPoc">$186.65</b></span>
+          <span class="flex items-center gap-1 text-emerald-400"><span class="w-2 h-2 rounded-sm bg-emerald-500/80 inline-block"></span>買盤量 <span class="w-2 h-2 rounded-sm bg-rose-500/80 inline-block ml-0.5"></span>賣盤量 (Delta): <b id="legendDelta" class="text-emerald-400">+53.46M</b></span>
+        </div>
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <label class="flex items-center gap-1 px-2 py-0.5 rounded bg-[#181d2a] border border-[#2a2e39] text-gray-300 cursor-pointer">
+            <input type="checkbox" id="vrvpToggle" checked="" onchange="requestOverlayRender()" class="accent-pink-500">
+            <span>動態 VRVP</span>
+          </label>
+          <select id="vrvpBinsSelect" onchange="requestOverlayRender()" class="bg-[#181d2a] border border-[#2a2e39] rounded px-1.5 py-0.5 text-gray-300 font-mono-num outline-none">
+            <option value="28" selected="">28 階籌碼</option>
+            <option value="40">40 階精細</option>
+            <option value="18">18 階寬幅</option>
+          </select>
+          <label class="flex items-center gap-1 px-2 py-0.5 rounded bg-[#181d2a] border border-[#2a2e39] text-gray-300 cursor-pointer" title="拖動進場線時，保持 ATR 止損/止盈倍數同步平移">
+            <input type="checkbox" id="lockBracketOnDrag" checked="" class="accent-blue-500">
+            <span>進場連動軌道</span>
+          </label>
+          <span class="hidden xl:inline px-2 py-0.5 rounded bg-blue-500/10 border border-blue-500/30 text-blue-300">
+            🖱️ 直接上下拖拽圖表「進場 / 止損 / 止盈線」即可即時改價算倉；雙擊 K 線快速定錨
+          </span>
+        </div>
+      </div>
+
+      <!-- Main Chart Wrapper with Full-Chart High-DPI VRVP & Drag-to-Modify Overlay Canvas -->
+      <div class="relative flex-1 w-full bg-[#0b0e14] overflow-hidden" id="chartWrapper" style="cursor: ns-resize;">
+        <!-- TradingView Lightweight Charts Mount Point -->
+        <div id="tvChart" class="w-full h-full"><div class="tv-lightweight-charts" style="overflow: hidden; direction: ltr; width: 758px; height: 560px; user-select: none; -webkit-tap-highlight-color: transparent;"><table cellspacing="0" style="height: 560px; width: 758px;"><tr><td style="padding: 0px;"></td><td style="padding: 0px; position: relative; width: 698px; height: 532px;"><div style="width: 100%; height: 100%; position: relative; overflow: hidden;"><canvas width="1745" height="1330" style="width: 698px; height: 532px; position: absolute; z-index: 1; left: 0px; top: 0px;"></canvas><canvas width="1745" height="1330" style="width: 698px; height: 532px; position: absolute; z-index: 2; left: 0px; top: 0px;"></canvas></div></td><td style="padding: 0px;"><div style="height: 532px; overflow: hidden; width: 60px; left: 0px; position: relative;"><canvas width="150" height="1330" style="width: 60px; height: 532px; position: absolute; z-index: 1; left: 0px; top: 0px;"></canvas><canvas width="150" height="1330" style="width: 60px; height: 532px; position: absolute; z-index: 2; left: 0px; top: 0px;"></canvas></div></td></tr><tr><td style="padding: 0px;"></td><td style="height: 28px; padding: 0px; width: 698px;"><div style="width: 100%; height: 100%; position: relative; overflow: hidden;"><canvas width="1745" height="70" style="width: 698px; height: 28px; position: absolute; z-index: 1; left: 0px; top: 0px;"></canvas><canvas width="1745" height="70" style="width: 698px; height: 28px; position: absolute; z-index: 2; left: 0px; top: 0px;"></canvas></div></td><td style="padding: 0px;"><div style="width: 60px; height: 28px; overflow: hidden;"><canvas width="150" height="70" style="width: 60px; height: 28px;"></canvas></div></td></tr></table></div></div>
+
+        <!-- Full-Viewport High-DPI Overlay Canvas (VRVP Delta Bars + Value Area + Interactive Drag Handles) -->
+        <canvas id="vpCanvas" class="absolute inset-0 pointer-events-none z-10" width="1897" height="1405"></canvas>
+
+        <!-- Floating Live Dragging Tooltip Pill -->
+        <div id="dragTooltipPill" class="hidden absolute left-1/2 -translate-x-1/2 top-3 z-30 pointer-events-none px-3.5 py-1.5 rounded-full bg-[#131722]/95 border border-blue-500/60 shadow-2xl font-mono-num text-xs text-white items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-blue-400 animate-ping"></span>
+          <span id="dragTooltipText">正在拖動止損線...</span>
+        </div>
+
+        <!-- Floating OHLC + Volume Profile Key Levels Badge (Top-Left on Chart) -->
+        <div class="absolute top-2.5 left-3 z-20 pointer-events-none flex flex-col gap-1 bg-[#131722]/85 backdrop-blur-sm px-3 py-2 rounded border border-[#2a2e39]">
+          <div class="flex items-center gap-2">
+            <span class="font-bold text-sm text-white font-mono-num" id="overlaySymbol">AVAV · 1D</span>
+            <span class="text-[10px] px-1.5 py-0.2 rounded bg-pink-500/20 text-pink-300 border border-pink-500/30">Dynamic VRVP + Drag-to-Trade</span>
+          </div>
+          <div class="flex items-center gap-3 font-mono-num text-[11px] text-gray-300" id="ohlcStrip">
+            <span>O: <b id="ohlcO">--</b></span>
+            <span>H: <b id="ohlcH">--</b></span>
+            <span>L: <b id="ohlcL">--</b></span>
+            <span>C: <b id="ohlcC">236.94</b></span>
+            <span>Vol: <b id="ohlcV">--</b></span>
+          </div>
+          <div class="flex items-center gap-3 font-mono-num text-[10px] text-gray-400">
+            <span>可視 VAH: <b class="text-cyan-300" id="vpVah">$218.80</b></span>
+            <span>可視 POC: <b class="text-pink-400" id="vpPoc">$186.65</b></span>
+            <span>可視 VAL: <b class="text-cyan-300" id="vpVal">$175.08</b></span>
+            <span>可視區間 K 線: <b class="text-gray-200" id="vpBarCount">105 根</b></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bottom Working Orders & Local Broker Gateway Execution Monitor -->
+      <div class="h-44 bg-[#131722] border-t border-[#2a2e39] flex flex-col shrink-0">
+        <div class="px-3 py-1.5 bg-[#181d2a] border-b border-[#2a2e39] flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <span class="font-semibold text-white">本地券商網關委託監控台 (Active ATR Bracket Orders)</span>
+            <span class="text-[10px] px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-300 font-mono-num" id="orderCountBadge">1 筆監控中</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <button onclick="openPayloadModal()" class="px-2 py-0.5 rounded bg-[#1e222d] hover:bg-[#2a2e39] text-blue-300 border border-blue-500/30 font-mono-num text-[11px]">
+              { } 檢視/複製 Python API Payload
+            </button>
+            <button onclick="clearOrders()" class="px-2 py-0.5 rounded bg-[#1e222d] hover:bg-red-500/20 text-gray-400 hover:text-red-300 border border-[#2a2e39] text-[11px]">
+              全部撤單
+            </button>
+          </div>
+        </div>
+
+        <div class="flex-1 overflow-auto">
+          <table class="w-full text-left border-collapse font-mono-num text-[11px]">
+            <thead class="bg-[#0b0e14] text-gray-400 sticky top-0">
+              <tr>
+                <th class="py-1.5 px-3">時間</th>
+                <th class="py-1.5 px-2">代碼</th>
+                <th class="py-1.5 px-2">策略類型</th>
+                <th class="py-1.5 px-2">股數</th>
+                <th class="py-1.5 px-2">進場限價</th>
+                <th class="py-1.5 px-2 text-red-400">ATR 動態止損</th>
+                <th class="py-1.5 px-2 text-emerald-400">目標止盈</th>
+                <th class="py-1.5 px-2">風險報酬 (R:R)</th>
+                <th class="py-1.5 px-2">浮動損益 / 狀態</th>
+                <th class="py-1.5 px-2 text-right">操作</th>
+              </tr>
+            </thead>
+            <tbody id="ordersTableBody" class="divide-y divide-[#2a2e39]">
+          <tr class="hover:bg-[#1a2030] transition">
+            <td class="py-1.5 px-3 text-gray-400">09:32:15</td>
+            <td class="py-1.5 px-2 font-bold text-white">AVAV</td>
+            <td class="py-1.5 px-2"><span class="px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-300 text-[10px]">BRACKET_TRAIL</span></td>
+            <td class="py-1.5 px-2 text-white font-semibold">72</td>
+            <td class="py-1.5 px-2 text-blue-300 font-semibold">$192.50</td>
+            <td class="py-1.5 px-2 text-red-400 font-semibold">$178.80</td>
+            <td class="py-1.5 px-2 text-emerald-400 font-semibold">$216.48</td>
+            <td class="py-1.5 px-2 text-gray-300">1 : 1.75</td>
+            <td class="py-1.5 px-2 font-semibold text-emerald-400">+$3199.68 <span class="text-[10px] text-gray-400 ml-1">[監控中]</span></td>
+            <td class="py-1.5 px-2 text-right">
+              <button onclick="removeOrder(0)" class="px-2 py-0.5 rounded bg-red-500/15 hover:bg-red-500/30 text-red-300 text-[10px]">撤單</button>
+            </td>
+          </tr>
+        </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== 3. RIGHT SIDEBAR: DUAL MODULE (ATR EXECUTOR + 5-PERSONA AI) ==================== -->
+    <aside class="w-full lg:w-[390px] xl:w-[420px] bg-[#131722] flex flex-col shrink-0 overflow-hidden">
+
+      <!-- Sidebar Tabs -->
+      <div class="grid grid-cols-2 bg-[#0b0e14] p-1 border-b border-[#2a2e39] shrink-0">
+        <button id="tabBtnOrder" onclick="switchSidebarTab('order')" class="py-2 rounded font-semibold text-xs transition bg-[#2962ff] text-white shadow">
+          ⚡ ATR 動態風控與條件單
+        </button>
+        <button id="tabBtnCommittee" onclick="switchSidebarTab('committee')" class="py-2 rounded font-semibold text-xs transition text-gray-400 hover:text-white">
+          🧠 五人投資委員會評分
+        </button>
+      </div>
+
+      <!-- TAB 1: ATR DYNAMIC RISK & BRACKET ORDER PANEL -->
+      <div id="panelOrder" class="flex-1 overflow-y-auto p-3.5 space-y-3.5">
+
+        <!-- Section 1: Account Risk & Position Sizing -->
+        <div class="bg-[#181d2a] border border-[#2a2e39] rounded-lg p-3 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="font-semibold text-white text-xs">1. 帳戶風險與自動倉位計算 (Position Sizer)</span>
+            <span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-mono-num">以損定量</span>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="text-[11px] text-gray-400 block mb-1">帳戶總資金 (USD)</label>
+              <input id="accountEquityInput" type="number" value="100000" step="5000" oninput="recalculateBracket()" class="w-full bg-[#0b0e14] border border-[#2a2e39] rounded px-2.5 py-1.5 text-white font-mono-num font-semibold focus:border-blue-500 outline-none">
+            </div>
+            <div>
+              <label class="text-[11px] text-gray-400 block mb-1">單筆最大承受風險 ($)</label>
+              <div class="w-full bg-[#0b0e14] border border-[#2a2e39] rounded px-2.5 py-1.5 text-amber-400 font-mono-num font-bold" id="maxRiskDollarDisplay">
+                $1,000.00
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <div class="flex justify-between text-[11px] mb-1">
+              <span class="text-gray-400">單筆風險比例 (Risk % per Trade)</span>
+              <span class="font-mono-num font-bold text-blue-400" id="riskPctLabel">1.00%</span>
+            </div>
+            <input id="riskPctSlider" type="range" min="0.25" max="3.0" step="0.25" value="1.0" oninput="recalculateBracket()" class="w-full">
+          </div>
+        </div>
+
+        <!-- Section 2: Click-to-Trade Entry & ATR Multipliers -->
+        <div class="bg-[#181d2a] border border-[#2a2e39] rounded-lg p-3 space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="font-semibold text-white text-xs">2. 進場價與 ATR 動態軌道設定</span>
+            <span class="text-[10px] text-blue-400 font-mono-num" id="atrRefBadge">14D ATR = $6.85</span>
+          </div>
+
+          <!-- Order Type Selector -->
+          <div>
+            <label class="text-[11px] text-gray-400 block mb-1">條件單執行模式 (Broker Order Type)</label>
+            <select id="orderTypeSelect" onchange="recalculateBracket()" class="w-full bg-[#0b0e14] border border-[#2a2e39] rounded px-2.5 py-1.5 text-white outline-none focus:border-blue-500">
+              <option value="BRACKET_TRAIL">Bracket Order (限價進場 + ATR 移動止損 + 止盈)</option>
+              <option value="TRAILING_STOP_LIMIT">Trailing Stop-Limit (純 ATR 動態跟蹤止損單)</option>
+              <option value="EXT_LIMIT_BRACKET">Pre/Post-Market (盤前盤後限價 + 開盤條件保護)</option>
+            </select>
+          </div>
+
+          <!-- Entry Price Input (Linked to Chart Click) -->
+          <div>
+            <div class="flex justify-between text-[11px] mb-1">
+              <span class="text-gray-300">進場限價 (Entry Limit) <span class="text-blue-400">[可拖動藍線]</span></span>
+              <div class="flex items-center gap-2">
+                <button onclick="setEntryToPoc()" class="text-pink-400 hover:underline font-mono-num text-[10px]">設為 POC ($<span id="btnPocVal">186.65</span>)</button>
+                <button onclick="snapStopBelowVal()" class="text-cyan-400 hover:underline font-mono-num text-[10px]" title="將止損設在價值區低點 VAL 下方 0.5x ATR">止損設於 VAL-0.5ATR</button>
+              </div>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <input id="entryPriceInput" type="number" step="0.1" value="194.80" oninput="recalculateBracket(true)" class="flex-1 bg-[#0b0e14] border border-blue-500/60 rounded px-2.5 py-1.5 text-white font-mono-num text-sm font-bold outline-none">
+              <button onclick="adjustEntry(-0.5)" class="px-2 py-1.5 bg-[#0b0e14] hover:bg-[#2a2e39] border border-[#2a2e39] rounded font-mono-num">-0.5</button>
+              <button onclick="adjustEntry(0.5)" class="px-2 py-1.5 bg-[#0b0e14] hover:bg-[#2a2e39] border border-[#2a2e39] rounded font-mono-num">+0.5</button>
+            </div>
+          </div>
+
+          <!-- Stop Loss ATR Multiplier -->
+          <div>
+            <div class="flex justify-between text-[11px] mb-1">
+              <span class="text-red-400 font-medium">止損距離 (可拖動紅線調整)</span>
+              <span class="font-mono-num text-red-400 font-bold" id="stopMultLabel">-2.00x ATR ($181.10)</span>
+            </div>
+            <input id="stopAtrSlider" type="range" min="0.25" max="5.0" step="0.05" value="2.0" oninput="recalculateBracket(true)" class="w-full">
+          </div>
+
+          <!-- Take Profit ATR Multiplier -->
+          <div>
+            <div class="flex justify-between text-[11px] mb-1">
+              <span class="text-emerald-400 font-medium">目標止盈 (可拖動綠線調整)</span>
+              <span class="font-mono-num text-emerald-400 font-bold" id="tpMultLabel">+3.50x ATR ($218.78)</span>
+            </div>
+            <input id="tpAtrSlider" type="range" min="0.5" max="10.0" step="0.05" value="3.5" oninput="recalculateBracket(true)" class="w-full">
+          </div>
+        </div>
+
+        <!-- Section 3: Computed Execution Summary Card -->
+        <div class="bg-gradient-to-b from-[#1a2030] to-[#141824] border border-blue-500/30 rounded-lg p-3 space-y-2.5 shadow-inner">
+          <div class="flex items-center justify-between border-b border-[#2a2e39] pb-2">
+            <div>
+              <div class="text-[10px] text-gray-400">建議買入倉位 (Auto Position Size)</div>
+              <div class="text-lg font-bold font-mono-num text-white"><span id="calcShares">72</span> 股 <span class="text-xs font-normal text-gray-400" id="calcPositionValue">($14,025)</span></div>
+            </div>
+            <div class="text-right">
+              <div class="text-[10px] text-gray-400">預計風險報酬比</div>
+              <div class="text-base font-bold font-mono-num text-emerald-400" id="calcRR">1 : 1.75 R</div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2 text-center font-mono-num">
+            <div class="bg-[#0b0e14]/90 p-2 rounded border border-[#2a2e39]">
+              <div class="text-[10px] text-blue-400">進場限價</div>
+              <div class="font-bold text-white mt-0.5" id="boxEntry">$194.80</div>
+            </div>
+            <div class="bg-[#0b0e14]/90 p-2 rounded border border-red-500/30">
+              <div class="text-[10px] text-red-400">ATR 觸發止損</div>
+              <div class="font-bold text-red-400 mt-0.5" id="boxStop">$181.10</div>
+            </div>
+            <div class="bg-[#0b0e14]/90 p-2 rounded border border-emerald-500/30">
+              <div class="text-[10px] text-emerald-400">目標止盈價</div>
+              <div class="font-bold text-emerald-400 mt-0.5" id="boxTp">$218.78</div>
+            </div>
+          </div>
+
+          <div class="flex justify-between text-[11px] text-gray-400 font-mono-num pt-1">
+            <span>每股止損間距: <b class="text-gray-200" id="perShareRisk">$13.70</b></span>
+            <span>預期潛在獲利: <b class="text-emerald-400" id="expectedProfit">+$1,726.56</b></span>
+          </div>
+
+          <!-- Execute Button -->
+          <button onclick="submitBracketOrder()" class="w-full py-2.5 px-4 rounded-lg bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold text-xs shadow-lg shadow-blue-600/25 transition flex items-center justify-center gap-2">
+            <span>🚀 發送 ATR 條件單至本地網關 (Execute Bracket)</span>
+          </button>
+        </div>
+
+        <!-- Status Toast Box -->
+        <div id="orderStatusToast" class="hidden p-2.5 rounded border bg-emerald-500/10 border-emerald-500/40 text-emerald-300 text-[11px] font-mono-num"></div>
+      </div>
+
+      <!-- TAB 2: 5-PERSONA INVESTMENT COMMITTEE (五人投資委員會) -->
+      <div id="panelCommittee" class="hidden flex-1 overflow-y-auto p-3.5 space-y-3">
+        <div class="bg-[#181d2a] border border-[#2a2e39] rounded-lg p-3">
+          <div class="flex items-center justify-between mb-1">
+            <span class="font-bold text-white text-xs" id="committeeHeaderTitle">AVAV 五人投資委員會綜合評級</span>
+            <span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-mono-num font-bold text-xs" id="committeeTotalScore">84 / 100 · 強勢買入</span>
+          </div>
+          <p class="text-[11px] text-gray-400 leading-relaxed" id="committeeConsensus">
+            共識摘要：國防無人機訂單能見度高，日線回踩 POC 籌碼密集區獲得強力支撐，建議利用 2x ATR 移動止損順勢布局。
+          </p>
+        </div>
+
+        <!-- 5 Persona Cards Container -->
+        <div id="personaCardsContainer" class="space-y-2.5">
+          <!-- Dynamically populated by JS -->
+        </div>
+      </div>
+
+    </aside>
+  </div>
+
+  <!-- ==================== 4. MODAL FOR PYTHON GATEWAY PAYLOAD PREVIEW ==================== -->
+  <div id="payloadModal" class="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+    <div class="bg-[#131722] border border-[#2a2e39] rounded-xl max-w-2xl w-full overflow-hidden shadow-2xl">
+      <div class="px-4 py-3 border-b border-[#2a2e39] flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <span class="text-sm font-bold text-white">本地券商網關 JSON / Python 條件單封包</span>
+          <span class="text-[10px] px-2 py-0.5 rounded bg-blue-500/20 text-blue-300 font-mono-num">POST http://127.0.0.1:8000/api/order/bracket</span>
+        </div>
+        <button onclick="closePayloadModal()" class="text-gray-400 hover:text-white text-base px-2">✕</button>
+      </div>
+      <div class="p-4 space-y-3">
+        <p class="text-xs text-gray-400">
+          以下封包可直接發送至隨附的 <code class="text-blue-400">broker_atr_gateway.py</code> 後端服務，自動轉換為 Futu OpenD 或 Interactive Brokers (IBKR) 的母子括號條件單：
+        </p>
+        <pre id="payloadCodeBlock" class="bg-[#0b0e14] border border-[#2a2e39] rounded-lg p-3 text-[11px] font-mono-num text-emerald-300 overflow-x-auto max-h-72"></pre>
+        <div class="flex justify-end gap-2">
+          <button onclick="copyPayloadText()" id="copyPayloadBtn" class="px-3 py-1.5 rounded bg-[#2962ff] hover:bg-blue-500 text-white font-semibold text-xs">
+            複製 JSON 封包
+          </button>
+          <button onclick="closePayloadModal()" class="px-3 py-1.5 rounded bg-[#1e222d] hover:bg-[#2a2e39] text-gray-300 text-xs">
+            關閉
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 4B. MODAL FOR LOCAL GATEWAY SETUP & LIVE TEST ==================== -->
+  <div id="localSetupModal" class="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+    <div class="bg-[#131722] border border-[#2a2e39] rounded-xl max-w-2xl w-full overflow-hidden shadow-2xl">
+      <div class="px-4 py-3 border-b border-[#2a2e39] flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <span class="text-sm font-bold text-white">🖥️ 本機連線實測精靈 (Local Python + Futu OpenD Gateway)</span>
+          <span id="modalGatewayBadge" class="text-[10px] px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-mono-num">離線 · 使用內建沙盒中</span>
+        </div>
+        <button onclick="closeLocalSetupModal()" class="text-gray-400 hover:text-white text-base px-2">✕</button>
+      </div>
+      <div class="p-4 space-y-3.5 text-xs">
+        <div class="bg-[#181d2a] border border-[#2a2e39] rounded-lg p-3 space-y-2">
+          <div class="font-semibold text-white">步驟 1：安裝 Python 套件並啟動 `broker_atr_gateway.py`</div>
+          <p class="text-gray-400 text-[11px]">請於電腦終端機（Terminal / PowerShell）貼上並執行以下指令：</p>
+          <div class="flex items-center gap-2">
+            <pre id="cliInstallCmd" class="flex-1 bg-[#0b0e14] border border-[#2a2e39] rounded p-2.5 font-mono-num text-[11px] text-cyan-300 overflow-x-auto">pip install fastapi uvicorn yfinance pandas pandas-ta numpy futu-api &amp;&amp; python broker_atr_gateway.py</pre>
+            <button onclick="copyCliCmd()" id="copyCliBtn" class="px-3 py-2 rounded bg-[#1e222d] hover:bg-[#2a2e39] border border-[#2a2e39] text-white font-semibold shrink-0">複製指令</button>
+          </div>
+        </div>
+
+        <div class="bg-[#181d2a] border border-[#2a2e39] rounded-lg p-3 space-y-2">
+          <div class="font-semibold text-white">步驟 2：設定 API 網關網址（支援本機或 Wix 專用 HTTPS 隧道）</div>
+          <p class="text-gray-400 text-[11px]">
+            若在本機預覽可使用預設 `http://127.0.0.1:8000`；若已嵌入至 **Wix (`https://`)**，請填入 `ngrok http 8000` 或 `cloudflared tunnel` 產生的 `https://xxxx.trycloudflare.com` 網址：
+          </p>
+          <div class="flex items-center gap-2">
+            <input id="customGatewayUrlInput" type="text" value="http://127.0.0.1:8000" placeholder="http://127.0.0.1:8000 或 https://xxxx.ngrok-free.app" class="flex-1 bg-[#0b0e14] border border-[#2a2e39] focus:border-blue-500 rounded px-2.5 py-1.5 text-white font-mono-num text-[11px] outline-none">
+            <button onclick="saveAndPingGatewayUrl()" class="px-3 py-1.5 rounded bg-blue-600 hover:bg-blue-500 text-white font-semibold shrink-0">套用並測試</button>
+          </div>
+          <div id="gatewayPingResult" class="bg-[#0b0e14] border border-[#2a2e39] rounded p-2.5 font-mono-num text-[11px] text-gray-400">
+            尚未檢測連線。點擊下方按鈕測試網關 `/api/health` ...
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between pt-1">
+          <span class="text-[11px] text-gray-400">提示：未啟動後端服務時，在 Wix 上仍可 100% 獨立運行互動圖表與動態 VRVP。</span>
+          <div class="flex gap-2">
+            <button onclick="checkLocalBackendGateway(true)" class="px-3.5 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-bold">
+              🔄 立即檢測並連線
+            </button>
+            <button onclick="closeLocalSetupModal()" class="px-3 py-1.5 rounded bg-[#1e222d] hover:bg-[#2a2e39] text-gray-300">
+              關閉
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 4C. MODAL FOR WIX ONE-CLICK PUBLISH & EMBED ==================== -->
+  <div id="wixPublishModal" class="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 items-center justify-center p-4 flex">
+    <div class="bg-[#131722] border border-purple-500/40 rounded-xl max-w-2xl w-full overflow-hidden shadow-2xl">
+      <div class="px-4 py-3 border-b border-[#2a2e39] flex items-center justify-between bg-gradient-to-r from-purple-900/30 to-indigo-900/30">
+        <div class="flex items-center gap-2">
+          <span class="text-sm font-bold text-white">🌐 發佈這套美股專業圖表終端至 Wix 網站</span>
+          <span class="text-[10px] px-2 py-0.5 rounded bg-purple-500/20 text-purple-300 font-mono-num">Wix Studio / Wix Editor 適用</span>
+        </div>
+        <button onclick="closeWixPublishModal()" class="text-gray-400 hover:text-white text-base px-2">✕</button>
+      </div>
+
+      <div class="p-4 space-y-3.5 text-xs max-h-[82vh] overflow-y-auto">
+        <!-- Method A: Direct HTML Embed into Wix -->
+        <div class="bg-[#181d2a] border border-[#2a2e39] rounded-lg p-3.5 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="font-bold text-white text-xs">方法 A（最快，免額外主機）：直接貼入 Wix「嵌入 HTML」元件</span>
+            <span class="text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300">30 秒完成上線</span>
+          </div>
+          <ol class="list-decimal list-inside text-gray-300 space-y-1 text-[11px] leading-relaxed">
+            <li>點擊下方 <b class="text-purple-300">「📋 一鍵複製完整 Wix 專用 HTML 代碼」</b> 按鈕。</li>
+            <li>打開你的 <b>Wix 網站編輯器 (Wix Editor / Wix Studio)</b>。</li>
+            <li>點擊左側工具列 <b>「＋ 新增元素 (Add Elements)」</b> ➔ 選擇 <b>「嵌入代碼 (Embed Code)」</b> ➔ <b>「嵌入 HTML (Embed HTML)」</b>。</li>
+            <li>在彈出設定框選擇 <b>「代碼 (Code)」</b>（不要選網址），將剛剛複製的代碼貼上並點擊 <b>「更新 (Update)」</b>。</li>
+            <li>將 Wix 畫布上的圖表框拉寬至全螢幕（建議高度設為 `820px` 以上），點擊右上角 <b>「發佈 (Publish)」</b> 即正式上線！</li>
+          </ol>
+          <div class="pt-1 flex flex-wrap gap-2">
+            <button onclick="copyFullHtmlForWix()" id="copyWixHtmlBtn" class="px-4 py-2 rounded-lg bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-bold text-xs shadow-lg">
+              📋 一鍵複製完整 Wix 專用 HTML 代碼
+            </button>
+            <button onclick="downloadStandaloneHtmlFile()" class="px-3.5 py-2 rounded-lg bg-[#1e222d] hover:bg-[#2a2e39] border border-[#2a2e39] text-gray-200 font-semibold text-xs">
+              💾 下載 .html 單一網頁檔
+            </button>
+          </div>
+        </div>
+
+        <!-- Method B: Connect Wix HTTPS to Local Python / Cloud API -->
+        <div class="bg-[#181d2a] border border-[#2a2e39] rounded-lg p-3.5 space-y-2">
+          <div class="font-bold text-white text-xs">方法 B（進階實盤連動）：讓 Wix 網站連回你的 Python 券商網關</div>
+          <p class="text-gray-400 text-[11px] leading-relaxed">
+            由於 Wix 正式網站採用 `https://` 加密協定，瀏覽器預設會阻擋直接連線 `http://127.0.0.1:8000`。若要在 Wix 網站上直接拉取本機 `yfinance` 或觸發本機 `Futu OpenD` 改單，請任選以下一種免費方式：
+          </p>
+          <div class="bg-[#0b0e14] border border-[#2a2e39] rounded p-2.5 space-y-1.5 font-mono-num text-[11px]">
+            <div class="text-amber-300"># 選項 1：在本機開啟 Cloudflare 免費 HTTPS 隧道（免註冊）</div>
+            <div class="text-cyan-300">cloudflared tunnel --url http://127.0.0.1:8000</div>
+            <div class="text-gray-400 text-[10px]">執行後會產生一組 `https://xxxx.trycloudflare.com` 網址，點擊本終端右上角「🔌 網關連線設定」貼上即可在 Wix 上雙向連線！</div>
+          </div>
+        </div>
+
+        <div class="flex justify-end">
+          <button onclick="closeWixPublishModal()" class="px-4 py-1.5 rounded bg-[#1e222d] hover:bg-[#2a2e39] text-gray-300">
+            完成並關閉
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 5. APPLICATION JAVASCRIPT ENGINE ==================== -->
+  <script>
+    // -------------------------------------------------------------------------
+    // 1. Pre-Configured Institutional US Stock Database (Realistic Base Seeds)
+    // -------------------------------------------------------------------------
+    const STOCK_DB = {
+      AVAV: {
+        name: "AeroVironment, Inc.",
+        sector: "國防無人機 / 滯空彈藥",
+        basePrice: 194.80,
+        volatility: 0.022,
+        rsScore: "94 / 99",
+        committeeScore: "86 / 100 · 機構增持",
+        consensus: "Switchblade 彈簧刀無人機與戰術系統訂單持續擴張，股價突破雙底頸線後回測 POC 支撐不破，動能與宏觀國防預算共振。",
+        personas: [
+          { name: "Ray Horvath", role: "宏觀與地緣政治流動性", score: 92, stance: "強烈看多", color: "emerald", comment: "北約與印太國防自主支出處於十年擴張週期，不對稱作戰無人機屬於剛性採購，不受聯準會利率微調影響。" },
+          { name: "Nova", role: "高成長與技術護城河", score: 88, stance: "看多", color: "emerald", comment: "自主 AI 導引與抗干擾通訊軟硬體整合領先同業，Uncrewed Systems 在手訂單（Backlog）創歷史新高。" },
+          { name: "Victor Lin", role: "基本面估值與自由現金流", score: 74, stance: "審慎偏多", color: "amber", comment: "遠期本益比約 42x 處於歷史區間上緣，但高毛利軍規軟體佔比提升支撐溢價，建議逢回踩 EMA20 布局。" },
+          { name: "Jax", role: "動能結構與籌碼分價量", score: 90, stance: "突破確認", color: "emerald", comment: "RS 相對強度高居美股前 6%，右側 Volume Profile 顯示 $186.40 POC 形成厚實底部籌碼峰，上方壓力輕微。" },
+          { name: "Dr. Degen", role: "期權 Gamma 與市場情緒", score: 84, stance: "多頭擠壓", color: "cyan", comment: "近月 $200 Call 未平倉量顯著堆積，若突破 $198 將觸發造市商 Delta 對沖買盤（Gamma Squeeze）。" }
+        ]
+      },
+      NVDA: {
+        name: "NVIDIA Corporation",
+        sector: "AI 算力晶片 / 資料中心",
+        basePrice: 138.60,
+        volatility: 0.024,
+        rsScore: "96 / 99",
+        committeeScore: "89 / 100 · 核心持倉",
+        consensus: "Blackwell 機櫃級出貨放量，主權 AI 與超大規模雲端資本支出維持強勁，任何回調至價值區低點（VAL）皆為高勝率買點。",
+        personas: [
+          { name: "Ray Horvath", role: "宏觀與地緣政治流動性", score: 85, stance: "看多", color: "emerald", comment: "全球主權 AI 基建競賽抵銷部分出口管制雜音，機構資金仍將其視為抗通膨生產力核心資產。" },
+          { name: "Nova", role: "高成長與技術護城河", score: 97, stance: "極度看多", color: "emerald", comment: "CUDA + NVLink 生態系壁壘無可撼動，推論端 Token 消耗量呈指數級爆發。" },
+          { name: "Victor Lin", role: "基本面估值與自由現金流", score: 86, stance: "看多", color: "emerald", comment: "毛利率維持 74%+ 頂級水準，自由現金流殖利率優於多數科技巨頭，PEG 仍低於 1.2。" },
+          { name: "Jax", role: "動能結構與籌碼分價量", score: 88, stance: "多頭排列", color: "emerald", comment: "股價穩守 EMA20 與 POC 之上，量價結構呈現標準上升階梯。" },
+          { name: "Dr. Degen", role: "期權 Gamma 與市場情緒", score: 89, stance: "熱度高昂", color: "cyan", comment: "Call/Put Ratio 達 1.85，短線追價情緒濃，建議以限價單掛在 -1x ATR 位置承接。" }
+        ]
+      },
+      TSLA: {
+        name: "Tesla, Inc.",
+        sector: "自主駕駛 FSD / 機器人與儲能",
+        basePrice: 258.40,
+        volatility: 0.032,
+        rsScore: "88 / 99",
+        committeeScore: "79 / 100 · 波段操作",
+        consensus: "儲能 Megapack 毛利高速成長且 Cybercab 敘事支撐估值，但高 Beta 特性明顯，務必嚴格執行 2x ATR 動態止損。",
+        personas: [
+          { name: "Ray Horvath", role: "宏觀與地緣政治流動性", score: 78, stance: "偏多", color: "amber", comment: "美國本土供應鏈優勢顯著，降息預期有利汽車信貸需求回溫。" },
+          { name: "Nova", role: "高成長與技術護城河", score: 91, stance: "看多", color: "emerald", comment: "端到端神經網路 FSD 訓練算力領先，Optimus 人形機器人具備長期期權價值。" },
+          { name: "Victor Lin", role: "基本面估值與自由現金流", score: 62, stance: "中性", color: "amber", comment: "整車硬體毛利率受價格戰壓抑，當前估值高度依賴 AI 與軟體變現時程。" },
+          { name: "Jax", role: "動能結構與籌碼分價量", score: 83, stance: "區間突破", color: "emerald", comment: "日線波動率（ATR%）高達 4% 以上，適合減半倉位並拉寬止損倍數避免被洗出。" },
+          { name: "Dr. Degen", role: "期權 Gamma 與市場情緒", score: 82, stance: "高波動", color: "cyan", comment: "美股期權成交量第一名，週五到期 Gamma 效應極強，切忌在壓力位盲目追高。" }
+        ]
+      },
+      PLTR: {
+        name: "Palantir Technologies Inc.",
+        sector: "企業與國防 AI 作業系統",
+        basePrice: 64.20,
+        volatility: 0.028,
+        rsScore: "98 / 99",
+        committeeScore: "85 / 100 · 動能領袖",
+        consensus: "AIP 商業客戶轉換率驚人，納入標普 500 後被動買盤持續流入，屬於典型高 RS 強勢動能股。",
+        personas: [
+          { name: "Ray Horvath", role: "宏觀與地緣政治流動性", score: 90, stance: "看多", color: "emerald", comment: "美國國防部 Maven 與情報合約核心受益者，政策順風強勁。" },
+          { name: "Nova", role: "高成長與技術護城河", score: 93, stance: "強烈看多", color: "emerald", comment: "Ontology 資料本體論架構讓企業能快速部署代理型 AI，客戶留存率極高。" },
+          { name: "Victor Lin", role: "基本面估值與自由現金流", score: 65, stance: "估值偏高", color: "amber", comment: "Rule of 40 指標高達 68 表現優異，但 P/S 倍數偏高，不可忽視估值修正風險。" },
+          { name: "Jax", role: "動能結構與籌碼分價量", score: 95, stance: "極強動能", color: "emerald", comment: "沿 EMA20 一路向上推升，POC 上移速度極快，標準歐奈爾強勢股形態。" },
+          { name: "Dr. Degen", role: "期權 Gamma 與市場情緒", score: 83, stance: "散戶與機構共舞", color: "cyan", comment: "社群討論度與機構暗池買盤同步升溫。" }
+        ]
+      },
+      SMCI: {
+        name: "Super Micro Computer, Inc.",
+        sector: "液冷 AI 伺服器整機櫃",
+        basePrice: 42.50,
+        volatility: 0.039,
+        rsScore: "64 / 99",
+        committeeScore: "68 / 100 · 高風險博弈",
+        consensus: "DLC 液冷技術具備先發優勢，但財報內控與毛利率波動使籌碼分歧，僅適合嚴格設定 ATR 硬止損的短線交易。",
+        personas: [
+          { name: "Ray Horvath", role: "宏觀與地緣政治流動性", score: 70, stance: "中性", color: "amber", comment: "伺服器供應鏈受地緣合規審查趨嚴影響，資金偏好度不如上游晶片廠。" },
+          { name: "Nova", role: "高成長與技術護城河", score: 78, stance: "偏多", color: "emerald", comment: "模組化綠色運算與液冷機櫃交貨速度仍具競爭力。" },
+          { name: "Victor Lin", role: "基本面估值與自由現金流", score: 66, stance: "審慎", color: "amber", comment: "表面本益比低廉，但營運現金流受龐大庫存積壓影響。" },
+          { name: "Jax", role: "動能結構與籌碼分價量", score: 60, stance: "箱型震盪", color: "amber", comment: "上方套牢籌碼峰較重，需等待帶量突破 VAH（價值區高點）才確認轉強。" },
+          { name: "Dr. Degen", role: "期權 Gamma 與市場情緒", score: 67, stance: "多空交戰", color: "cyan", comment: "隱含波動率（IV）極高，買入現股搭配嚴格止損優於裸買期權。" }
+        ]
+      }
+    };
+
+    // -------------------------------------------------------------------------
+    // 2. Global State Variables
+    // -------------------------------------------------------------------------
+    let currentTicker = "AVAV";
+    let currentTimeframe = "1D";
+    let includeExtendedHours = true;
+    let liveTickInterval = null;
+    let isLiveTickActive = true;
+
+    // Chart & Series references
+    let chart = null;
+    let candleSeries = null;
+    let volumeSeries = null;
+    let ema20Series = null;
+    let ema50Series = null;
+    let atrStopSeries = null;
+
+    // Price Lines on Chart for Click-to-Trade
+    let entryPriceLine = null;
+    let stopPriceLine = null;
+    let tpPriceLine = null;
+    let pocPriceLine = null;
+
+    // Current Calculated Market Data
+    let currentCandles = [];
+    let currentVolumeProfile = [];
+    let latestClose = 194.80;
+    let latestAtr = 6.85;
+    let currentPoc = 186.40;
+    let currentVah = 196.20;
+    let currentVal = 179.50;
+
+    // Interactive Drag-to-Modify State for Entry / Stop Loss / Take Profit Lines
+    let bracketState = {
+      entry: 194.80,
+      stop: 181.10,
+      tp: 218.78,
+      shares: 72,
+      stopMult: 2.0,
+      tpMult: 3.5,
+      rr: "1.75"
+    };
+    let hoveredLineKey = null; // 'entry' | 'stop' | 'tp' | null
+    let draggingLineKey = null; // 'entry' | 'stop' | 'tp' | null
+    let overlayRafId = null;
+    let isLocalGatewayOnline = false;
+    let activeGatewayBaseUrl = "http://127.0.0.1:8000";
+
+    // Active Working Orders List
+    let workingOrders = [
+      {
+        id: "ORD-8901",
+        time: "09:32:15",
+        ticker: "AVAV",
+        type: "BRACKET_TRAIL",
+        shares: 72,
+        entry: 192.50,
+        stop: 178.80,
+        tp: 216.48,
+        rr: "1 : 1.75",
+        status: "FILLED_WORKING"
+      }
+    ];
+
+    function requestOverlayRender() {
+      if (overlayRafId) cancelAnimationFrame(overlayRafId);
+      overlayRafId = requestAnimationFrame(() => {
+        recomputeVisibleRangeVolumeProfile();
+        drawVolumeProfileOverlay();
+      });
+    }
+
+    // -------------------------------------------------------------------------
+    // 3. Initialize TradingView Lightweight Chart + Drag-to-Modify Interactions
+    // -------------------------------------------------------------------------
+    function initChart() {
+      const container = document.getElementById("tvChart");
+      chart = LightweightCharts.createChart(container, {
+        layout: {
+          background: { type: "solid", color: "#0b0e14" },
+          textColor: "#9ca3af",
+          fontFamily: "'JetBrains Mono', monospace",
+          fontSize: 11
+        },
+        grid: {
+          vertLines: { color: "rgba(42, 46, 57, 0.45)" },
+          horzLines: { color: "rgba(42, 46, 57, 0.45)" }
+        },
+        crosshair: {
+          mode: LightweightCharts.CrosshairMode.Normal,
+          vertLine: { color: "#4b5563", width: 1, style: 2, labelBackgroundColor: "#2962ff" },
+          horzLine: { color: "#4b5563", width: 1, style: 2, labelBackgroundColor: "#2962ff" }
+        },
+        rightPriceScale: {
+          borderColor: "#2a2e39",
+          scaleMargins: { top: 0.08, bottom: 0.22 }
+        },
+        timeScale: {
+          borderColor: "#2a2e39",
+          timeVisible: true,
+          secondsVisible: false,
+          rightOffset: 12
+        }
+      });
+
+      // 1. Candlestick Series
+      candleSeries = chart.addCandlestickSeries({
+        upColor: "#26a69a",
+        downColor: "#ef5350",
+        borderVisible: false,
+        wickUpColor: "#26a69a",
+        wickDownColor: "#ef5350"
+      });
+
+      // 2. Volume Histogram Series
+      volumeSeries = chart.addHistogramSeries({
+        priceFormat: { type: "volume" },
+        priceScaleId: ""
+      });
+      volumeSeries.priceScale().applyOptions({
+        scaleMargins: { top: 0.80, bottom: 0 }
+      });
+
+      // 3. EMA 20, EMA 50, and 2x ATR Trailing Stop Lines
+      ema20Series = chart.addLineSeries({
+        color: "#3b82f6",
+        lineWidth: 2,
+        crosshairMarkerVisible: false,
+        lastValueVisible: false,
+        priceLineVisible: false
+      });
+
+      ema50Series = chart.addLineSeries({
+        color: "#06b6d4",
+        lineWidth: 1.5,
+        crosshairMarkerVisible: false,
+        lastValueVisible: false,
+        priceLineVisible: false
+      });
+
+      atrStopSeries = chart.addLineSeries({
+        color: "#f59e0b",
+        lineWidth: 1.5,
+        lineStyle: LightweightCharts.LineStyle.Dashed,
+        crosshairMarkerVisible: false,
+        lastValueVisible: false,
+        priceLineVisible: false
+      });
+
+      // Crosshair Move Listener -> Update Top-Left OHLC Strip & sync overlay
+      chart.subscribeCrosshairMove((param) => {
+        if (!param || !param.time || !param.seriesData) return;
+        const c = param.seriesData.get(candleSeries);
+        if (c) {
+          document.getElementById("ohlcO").textContent = c.open.toFixed(2);
+          document.getElementById("ohlcH").textContent = c.high.toFixed(2);
+          document.getElementById("ohlcL").textContent = c.low.toFixed(2);
+          document.getElementById("ohlcC").textContent = c.close.toFixed(2);
+        }
+      });
+
+      // Redraw VRVP & Drag Lines whenever visible time range changes
+      chart.timeScale().subscribeVisibleLogicalRangeChange(() => {
+        requestOverlayRender();
+      });
+
+      // Bind Interactive Drag-to-Modify & Vertical Scale Sync Listeners
+      setupChartDragAndScaleListeners();
+
+      // Window Resize Listener
+      window.addEventListener("resize", handleResize);
+    }
+
+    function setupChartDragAndScaleListeners() {
+      const wrapper = document.getElementById("chartWrapper");
+      if (!wrapper) return;
+
+      const HIT_THRESHOLD_PX = 8;
+
+      function getMouseY(e) {
+        const rect = wrapper.getBoundingClientRect();
+        const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+        return clientY - rect.top;
+      }
+
+      function getMouseX(e) {
+        const rect = wrapper.getBoundingClientRect();
+        const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+        return clientX - rect.left;
+      }
+
+      function detectHoveredBracketLine(mouseY, mouseX) {
+        if (!candleSeries) return null;
+        // Ignore right-most 65px so user can freely drag the price axis
+        if (mouseX > wrapper.clientWidth - 65) return null;
+
+        const candidates = [
+          { key: "entry", price: bracketState.entry },
+          { key: "stop", price: bracketState.stop },
+          { key: "tp", price: bracketState.tp }
+        ];
+
+        let closest = null;
+        let minDist = HIT_THRESHOLD_PX;
+        for (const item of candidates) {
+          const yCoord = candleSeries.priceToCoordinate(item.price);
+          if (yCoord !== null) {
+            const dist = Math.abs(mouseY - yCoord);
+            if (dist <= minDist) {
+              minDist = dist;
+              closest = item.key;
+            }
+          }
+        }
+        return closest;
+      }
+
+      wrapper.addEventListener("mousedown", (e) => {
+        const mouseY = getMouseY(e);
+        const mouseX = getMouseX(e);
+        const hitKey = detectHoveredBracketLine(mouseY, mouseX);
+
+        if (hitKey) {
+          draggingLineKey = hitKey;
+          hoveredLineKey = hitKey;
+          // Lock chart panning & scaling while dragging an order line
+          chart.applyOptions({ handleScroll: false, handleScale: false });
+          wrapper.style.cursor = "ns-resize";
+          e.preventDefault();
+          e.stopPropagation();
+          requestOverlayRender();
+        }
+      });
+
+      window.addEventListener("mousemove", (e) => {
+        if (!candleSeries) return;
+        const rect = wrapper.getBoundingClientRect();
+        const insideWrapper =
+          e.clientX >= rect.left &&
+          e.clientX <= rect.right &&
+          e.clientY >= rect.top &&
+          e.clientY <= rect.bottom;
+
+        // If actively dragging a price line (Entry / Stop / TP)
+        if (draggingLineKey) {
+          const mouseY = Math.max(12, Math.min(rect.height - 25, e.clientY - rect.top));
+          const rawPrice = candleSeries.coordinateToPrice(mouseY);
+          if (rawPrice && rawPrice > 0.2) {
+            applyDraggedLinePrice(draggingLineKey, Number(rawPrice.toFixed(2)));
+          }
+          return;
+        }
+
+        // If user is dragging the chart or price axis (mouse button held down), keep VRVP pixel-aligned
+        if (e.buttons === 1 && insideWrapper) {
+          requestOverlayRender();
+        }
+
+        if (!insideWrapper) {
+          if (hoveredLineKey !== null) {
+            hoveredLineKey = null;
+            wrapper.style.cursor = "default";
+            requestOverlayRender();
+          }
+          return;
+        }
+
+        const mouseY = e.clientY - rect.top;
+        const mouseX = e.clientX - rect.left;
+        const hitKey = detectHoveredBracketLine(mouseY, mouseX);
+        if (hitKey !== hoveredLineKey) {
+          hoveredLineKey = hitKey;
+          wrapper.style.cursor = hitKey ? "ns-resize" : "default";
+          requestOverlayRender();
+        }
+      });
+
+      window.addEventListener("mouseup", () => {
+        if (draggingLineKey) {
+          const finishedKey = draggingLineKey;
+          draggingLineKey = null;
+          chart.applyOptions({ handleScroll: true, handleScale: true });
+          const pill = document.getElementById("dragTooltipPill");
+          pill.classList.add("hidden");
+          pill.classList.remove("flex");
+
+          // Automatically sync any active working order for the current ticker
+          syncActiveOrderOnLineDragRelease(finishedKey);
+          requestOverlayRender();
+        }
+      });
+
+      // Double-click anywhere on chart to snap Entry Price to that level
+      wrapper.addEventListener("dblclick", (e) => {
+        const mouseX = getMouseX(e);
+        if (mouseX > wrapper.clientWidth - 65) return;
+        const mouseY = getMouseY(e);
+        const clickedPrice = candleSeries.coordinateToPrice(mouseY);
+        if (clickedPrice && clickedPrice > 0.5) {
+          const rounded = Number(clickedPrice.toFixed(2));
+          document.getElementById("entryPriceInput").value = rounded.toFixed(2);
+          recalculateBracket(true);
+          showToast(`🎯 雙擊定錨進場限價: $${rounded.toFixed(2)} (可上下拖動紅綠線微調)`);
+        }
+      });
+
+      // Wheel zoom on price scale or time scale -> keep VRVP aligned
+      wrapper.addEventListener("wheel", () => {
+        requestOverlayRender();
+      }, { passive: true });
+    }
+
+    function applyDraggedLinePrice(lineKey, newPrice) {
+      const equity = parseFloat(document.getElementById("accountEquityInput").value) || 100000;
+      const riskPct = parseFloat(document.getElementById("riskPctSlider").value) || 1.0;
+      const maxRiskDollar = equity * (riskPct / 100);
+      const lockMultipliers = document.getElementById("lockBracketOnDrag").checked;
+
+      if (lineKey === "entry") {
+        const prevEntry = bracketState.entry;
+        const delta = newPrice - prevEntry;
+        document.getElementById("entryPriceInput").value = newPrice.toFixed(2);
+
+        if (!lockMultipliers) {
+          // Keep absolute Stop & TP prices fixed, recompute ATR multipliers
+          const newStopDist = Math.max(0.1, newPrice - bracketState.stop);
+          const newTpDist = Math.max(0.1, bracketState.tp - newPrice);
+          document.getElementById("stopAtrSlider").value = Math.min(5.0, Math.max(0.25, newStopDist / latestAtr)).toFixed(2);
+          document.getElementById("tpAtrSlider").value = Math.min(10.0, Math.max(0.5, newTpDist / latestAtr)).toFixed(2);
+        }
+        recalculateBracket(true);
+      } else if (lineKey === "stop") {
+        // Ensure Stop Loss stays below Entry for Long bracket
+        const clampedStop = Math.min(bracketState.entry - 0.15, Math.max(0.5, newPrice));
+        const stopDist = bracketState.entry - clampedStop;
+        const newStopMult = Math.max(0.2, stopDist / latestAtr);
+        document.getElementById("stopAtrSlider").value = Math.min(5.0, newStopMult).toFixed(2);
+        recalculateBracket(true, clampedStop, null);
+      } else if (lineKey === "tp") {
+        // Ensure Take Profit stays above Entry for Long bracket
+        const clampedTp = Math.max(bracketState.entry + 0.15, newPrice);
+        const tpDist = clampedTp - bracketState.entry;
+        const newTpMult = Math.max(0.25, tpDist / latestAtr);
+        document.getElementById("tpAtrSlider").value = Math.min(10.0, newTpMult).toFixed(2);
+        recalculateBracket(true, null, clampedTp);
+      }
+
+      // Show Live Floating Pill at top center of chart
+      const pill = document.getElementById("dragTooltipPill");
+      const textEl = document.getElementById("dragTooltipText");
+      pill.classList.remove("hidden");
+      pill.classList.add("flex");
+
+      const pctFromEntry = (((newPrice - bracketState.entry) / bracketState.entry) * 100).toFixed(2);
+      if (lineKey === "entry") {
+        textEl.innerHTML = `拖動進場限價 <b class="text-blue-400">$${bracketState.entry.toFixed(2)}</b> ｜ 建議倉位: <b>${bracketState.shares} 股</b> ｜ 止損 $${bracketState.stop.toFixed(2)} / 止盈 $${bracketState.tp.toFixed(2)}`;
+      } else if (lineKey === "stop") {
+        textEl.innerHTML = `拖動 ATR 止損線 <b class="text-red-400">$${bracketState.stop.toFixed(2)}</b> (${pctFromEntry}% / -${bracketState.stopMult.toFixed(2)}x ATR) ｜ 自動調整倉位: <b class="text-amber-300">${bracketState.shares} 股</b> (風險 $${Math.round(maxRiskDollar)})`;
+      } else if (lineKey === "tp") {
+        const estProfit = ((bracketState.tp - bracketState.entry) * bracketState.shares).toFixed(0);
+        textEl.innerHTML = `拖動目標止盈線 <b class="text-emerald-400">$${bracketState.tp.toFixed(2)}</b> (+${pctFromEntry}% / +${bracketState.tpMult.toFixed(2)}x ATR) ｜ 風險報酬比: <b class="text-emerald-300">1 : ${bracketState.rr} R</b> (預計獲利 +$${Number(estProfit).toLocaleString()})`;
+      }
+    }
+
+    async function checkLocalBackendGateway(manualTrigger = false) {
+      const dot = document.getElementById("gatewayDot");
+      const text = document.getElementById("gatewayStatusText");
+      const modalBadge = document.getElementById("modalGatewayBadge");
+      const pingResult = document.getElementById("gatewayPingResult");
+      const inputEl = document.getElementById("customGatewayUrlInput");
+      if (inputEl && inputEl.value.trim()) {
+        activeGatewayBaseUrl = inputEl.value.trim().replace(/\/+$/, "");
+      }
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 2000);
+        const res = await fetch(`${activeGatewayBaseUrl}/api/health`, {
+          signal: controller.signal,
+          headers: { "ngrok-skip-browser-warning": "true" }
+        });
+        clearTimeout(timer);
+        if (res.ok) {
+          const info = await res.json();
+          isLocalGatewayOnline = true;
+          dot.className = "w-2 h-2 rounded-full bg-emerald-400 live-dot";
+          text.textContent = `🟢 已連線網關 (${activeGatewayBaseUrl.replace(/^https?:\/\//, "")})`;
+          if (modalBadge) {
+            modalBadge.className = "text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-mono-num";
+            modalBadge.textContent = "ONLINE · 已連線";
+          }
+          if (pingResult) {
+            pingResult.className = "bg-[#0b0e14] border border-emerald-500/40 rounded p-2.5 font-mono-num text-[11px] text-emerald-300";
+            pingResult.textContent = `✓ 已連通 FastAPI 網關 (${activeGatewayBaseUrl}) | Futu SDK 就緒: ${info.futu_sdk_ready}`;
+          }
+          if (manualTrigger) {
+            showToast("🟢 成功連線至 Python FastAPI 券商網關！正在載入真實美股 K 線...");
+            loadTickerData(currentTicker, currentTimeframe);
+          }
+          return true;
+        }
+      } catch (err) {
+        isLocalGatewayOnline = false;
+        dot.className = "w-2 h-2 rounded-full bg-blue-400";
+        text.textContent = "🔌 網關連線設定";
+        if (modalBadge) {
+          modalBadge.className = "text-[10px] px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-mono-num";
+          modalBadge.textContent = "離線 · 使用內建沙盒中";
+        }
+        if (pingResult && manualTrigger) {
+          pingResult.className = "bg-[#0b0e14] border border-amber-500/40 rounded p-2.5 font-mono-num text-[11px] text-amber-300";
+          pingResult.textContent = `⚠️ 無法連通 ${activeGatewayBaseUrl}。若在 Wix (HTTPS) 上運行，請填入 Cloudflare Tunnel / ngrok 的 https:// 網址。目前維持內建沙盒模式。`;
+        }
+        if (manualTrigger) {
+          showToast("ℹ️ 尚未連通遠端網關，目前維持瀏覽器內建高擬真沙盒模式運行");
+        }
+      }
+      return false;
+    }
+
+    function saveAndPingGatewayUrl() {
+      checkLocalBackendGateway(true);
+    }
+
+    function openWixPublishModal() {
+      const modal = document.getElementById("wixPublishModal");
+      modal.classList.remove("hidden");
+      modal.classList.add("flex");
+    }
+
+    function closeWixPublishModal() {
+      const modal = document.getElementById("wixPublishModal");
+      modal.classList.add("hidden");
+      modal.classList.remove("flex");
+    }
+
+    function copyFullHtmlForWix() {
+      // Clone current document HTML and ensure clean initial state for Wix HTML iFrame embed
+      const fullHtml = "<!DOCTYPE html>\n" + document.documentElement.outerHTML;
+      const tempArea = document.createElement("textarea");
+      tempArea.value = fullHtml;
+      document.body.appendChild(tempArea);
+      tempArea.select();
+      document.execCommand("copy");
+      document.body.removeChild(tempArea);
+
+      const btn = document.getElementById("copyWixHtmlBtn");
+      btn.textContent = "✅ 已複製完整 HTML！請直接貼入 Wix「嵌入 HTML」元件";
+      setTimeout(() => {
+        btn.textContent = "📋 一鍵複製完整 Wix 專用 HTML 代碼";
+      }, 3500);
+    }
+
+    function downloadStandaloneHtmlFile() {
+      const fullHtml = "<!DOCTYPE html>\n" + document.documentElement.outerHTML;
+      const blob = new Blob([fullHtml], { type: "text/html;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "quantpulse_wix_embed.html";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    function openLocalSetupModal() {
+      const modal = document.getElementById("localSetupModal");
+      modal.classList.remove("hidden");
+      modal.classList.add("flex");
+      checkLocalBackendGateway(false);
+    }
+
+    function closeLocalSetupModal() {
+      const modal = document.getElementById("localSetupModal");
+      modal.classList.add("hidden");
+      modal.classList.remove("flex");
+    }
+
+    function copyCliCmd() {
+      const cmd = document.getElementById("cliInstallCmd").textContent;
+      const tempArea = document.createElement("textarea");
+      tempArea.value = cmd;
+      document.body.appendChild(tempArea);
+      tempArea.select();
+      document.execCommand("copy");
+      document.body.removeChild(tempArea);
+      const btn = document.getElementById("copyCliBtn");
+      btn.textContent = "✓ 已複製";
+      setTimeout(() => (btn.textContent = "複製指令"), 2000);
+    }
+
+    async function syncActiveOrderOnLineDragRelease(modifiedKey) {
+      const existingOrder = workingOrders.find((o) => o.ticker === currentTicker);
+      if (existingOrder) {
+        existingOrder.entry = bracketState.entry;
+        existingOrder.stop = bracketState.stop;
+        existingOrder.tp = bracketState.tp;
+        existingOrder.shares = bracketState.shares;
+        existingOrder.rr = `1 : ${bracketState.rr}`;
+        renderOrdersTable();
+
+        const targetPrice =
+          modifiedKey === "stop"
+            ? existingOrder.stop
+            : modifiedKey === "tp"
+            ? existingOrder.tp
+            : existingOrder.entry;
+
+        if (isLocalGatewayOnline) {
+          try {
+            await fetch(`${activeGatewayBaseUrl}/api/order/modify`, {
+              method: "PUT",
+              headers: {
+                "Content-Type": "application/json",
+                "ngrok-skip-browser-warning": "true"
+              },
+              body: JSON.stringify({
+                order_id: existingOrder.id,
+                symbol: `US.${currentTicker}`,
+                new_price: targetPrice,
+                new_qty: existingOrder.shares,
+                trd_env: "SIMULATE"
+              })
+            });
+          } catch (e) {
+            // Fallback silently to local simulation table update
+          }
+        }
+
+        showToast(
+          `⚡ 已即時改單 (${currentTicker} ${existingOrder.id})：進場 $${existingOrder.entry.toFixed(2)} | 止損 $${existingOrder.stop.toFixed(2)} | 止盈 $${existingOrder.tp.toFixed(2)} (${existingOrder.shares}股)`
+        );
+      } else {
+        showToast(
+          `✅ 已更新圖表軌道：進場 $${bracketState.entry.toFixed(2)} | 止損 $${bracketState.stop.toFixed(2)} (-${bracketState.stopMult.toFixed(2)}x ATR) | 止盈 $${bracketState.tp.toFixed(2)}`
+        );
+      }
+    }
+
+    function handleResize() {
+      const wrapper = document.getElementById("chartWrapper");
+      if (chart && wrapper) {
+        chart.resize(wrapper.clientWidth, wrapper.clientHeight);
+        requestOverlayRender();
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // 4. Deterministic Market OHLCV + EMA + ATR14 Generator
+    // -------------------------------------------------------------------------
+    function generateMarketData(ticker, tf) {
+      const meta = STOCK_DB[ticker] || {
+        name: `${ticker} Corp.`,
+        sector: "US Growth Equity",
+        basePrice: 120.0,
+        volatility: 0.025,
+        rsScore: "85 / 99",
+        committeeScore: "80 / 100 · 機構關注",
+        consensus: "量價結構穩健，建議配合 2x ATR 動態止損與 POC 支撐位進行波段布局。",
+        personas: STOCK_DB.AVAV.personas
+      };
+
+      const numBars = 150;
+      const tfSecondsMap = { "1m": 60, "5m": 300, "15m": 900, "1H": 3600, "1D": 86400 };
+      const stepSec = tfSecondsMap[tf] || 86400;
+      const nowSec = Math.floor(Date.now() / 1000) - (Math.floor(Date.now() / 1000) % stepSec);
+
+      // Deterministic pseudo-random generator seeded by ticker + timeframe
+      let seed = (ticker + tf).split("").reduce((acc, ch) => acc + ch.charCodeAt(0) * 31, 1337);
+      function seededRand() {
+        seed = (seed * 16807) % 2147483647;
+        return (seed - 1) / 2147483646;
+      }
+
+      const tfVolScale = tf === "1D" ? 1.0 : tf === "1H" ? 0.42 : tf === "15m" ? 0.25 : 0.15;
+      const barVol = meta.volatility * tfVolScale;
+
+      let price = meta.basePrice * 0.86;
+      const candles = [];
+      const volumes = [];
+      const ema20Data = [];
+      const ema50Data = [];
+      const atrStopData = [];
+
+      let ema20 = price;
+      let ema50 = price;
+      const k20 = 2 / (20 + 1);
+      const k50 = 2 / (50 + 1);
+      const trQueue = [];
+
+      for (let i = numBars; i >= 1; i--) {
+        const t = nowSec - i * stepSec;
+        const drift = 0.0011 * tfVolScale;
+        const shock = (seededRand() - 0.482) * 2.1 * barVol;
+        const open = Number(price.toFixed(2));
+        const close = Number(Math.max(2, open * (1 + drift + shock)).toFixed(2));
+        const wickUp = Math.abs(seededRand() * barVol * open * 0.85);
+        const wickDn = Math.abs(seededRand() * barVol * open * 0.85);
+        const high = Number((Math.max(open, close) + wickUp).toFixed(2));
+        const low = Number(Math.max(1, Math.min(open, close) - wickDn).toFixed(2));
+
+        const baseVol = tf === "1D" ? 3800000 : 420000;
+        const volSpike = Math.abs(close - open) / open > barVol * 0.9 ? 2.1 : 1.0;
+        const volume = Math.floor(baseVol * (0.6 + seededRand() * 0.9) * volSpike);
+
+        const prevClose = candles.length > 0 ? candles[candles.length - 1].close : open;
+        const tr = Math.max(high - low, Math.abs(high - prevClose), Math.abs(low - prevClose));
+        trQueue.push(tr);
+        if (trQueue.length > 14) trQueue.shift();
+        const atr14 = trQueue.reduce((a, b) => a + b, 0) / trQueue.length;
+
+        ema20 = close * k20 + ema20 * (1 - k20);
+        ema50 = close * k50 + ema50 * (1 - k50);
+        const atrStop = Number((close - 2.0 * atr14).toFixed(2));
+
+        candles.push({ time: t, open, high, low, close, volume, atr: Number(atr14.toFixed(2)) });
+        volumes.push({
+          time: t,
+          value: volume,
+          color: close >= open ? "rgba(38, 166, 154, 0.42)" : "rgba(239, 83, 80, 0.42)"
+        });
+        ema20Data.push({ time: t, value: Number(ema20.toFixed(2)) });
+        ema50Data.push({ time: t, value: Number(ema50.toFixed(2)) });
+        atrStopData.push({ time: t, value: atrStop });
+
+        price = close;
+      }
+
+      const lastC = candles[candles.length - 1];
+      const prevC = candles[candles.length - 2] || lastC;
+
+      return {
+        meta,
+        candles,
+        volumes,
+        ema20Data,
+        ema50Data,
+        atrStopData,
+        volumeProfile: [],
+        latestClose: lastC.close,
+        prevClose: prevC.close,
+        latestAtr: lastC.atr || Number((lastC.close * 0.032).toFixed(2)),
+        latestEma20: ema20Data[ema20Data.length - 1].value,
+        latestEma50: ema50Data[ema50Data.length - 1].value,
+        latestAtrStop: atrStopData[atrStopData.length - 1].value,
+        pocPrice: Number((lastC.close * 0.96).toFixed(2)),
+        vahPrice: Number((lastC.close * 1.02).toFixed(2)),
+        valPrice: Number((lastC.close * 0.92).toFixed(2))
+      };
+    }
+
+    // -------------------------------------------------------------------------
+    // 5. Dynamic Visible-Range Volume Profile (VRVP) + Interactive Drag Overlay
+    // -------------------------------------------------------------------------
+    function recomputeVisibleRangeVolumeProfile() {
+      if (!chart || !currentCandles || currentCandles.length === 0) return;
+
+      const logicalRange = chart.timeScale().getVisibleLogicalRange();
+      let fromIdx = 0;
+      let toIdx = currentCandles.length - 1;
+
+      if (logicalRange) {
+        fromIdx = Math.max(0, Math.floor(logicalRange.from));
+        toIdx = Math.min(currentCandles.length - 1, Math.ceil(logicalRange.to));
+      }
+
+      const visibleBars = currentCandles.slice(fromIdx, toIdx + 1);
+      if (visibleBars.length === 0) return;
+
+      const numBins = parseInt(document.getElementById("vrvpBinsSelect")?.value || "28", 10);
+      let minPrice = Infinity;
+      let maxPrice = -Infinity;
+
+      for (const b of visibleBars) {
+        if (b.low < minPrice) minPrice = b.low;
+        if (b.high > maxPrice) maxPrice = b.high;
+      }
+
+      if (!isFinite(minPrice) || !isFinite(maxPrice) || maxPrice <= minPrice) return;
+
+      const step = (maxPrice - minPrice) / numBins;
+      const bins = Array.from({ length: numBins }, (_, i) => ({
+        low: minPrice + i * step,
+        high: minPrice + (i + 1) * step,
+        mid: minPrice + (i + 0.5) * step,
+        upVol: 0,
+        downVol: 0,
+        totalVol: 0,
+        isValueArea: false,
+        isPoc: false
+      }));
+
+      let totalUpVol = 0;
+      let totalDownVol = 0;
+
+      for (const b of visibleBars) {
+        const isBull = b.close >= b.open;
+        const barRange = Math.max(0.01, b.high - b.low);
+
+        for (let i = 0; i < numBins; i++) {
+          const bin = bins[i];
+          const overlapLow = Math.max(b.low, bin.low);
+          const overlapHigh = Math.min(b.high, bin.high);
+          if (overlapHigh >= overlapLow) {
+            const weight = (overlapHigh - overlapLow + 0.001) / (barRange + 0.001);
+            const allocatedVol = b.volume * weight;
+            if (isBull) {
+              bin.upVol += allocatedVol;
+              totalUpVol += allocatedVol;
+            } else {
+              bin.downVol += allocatedVol;
+              totalDownVol += allocatedVol;
+            }
+            bin.totalVol += allocatedVol;
+          }
+        }
+      }
+
+      // Find POC bin
+      let pocIdx = 0;
+      let maxBinVol = -1;
+      let grandTotalVol = 0;
+      for (let i = 0; i < numBins; i++) {
+        grandTotalVol += bins[i].totalVol;
+        if (bins[i].totalVol > maxBinVol) {
+          maxBinVol = bins[i].totalVol;
+          pocIdx = i;
+        }
+      }
+
+      bins[pocIdx].isPoc = true;
+      bins[pocIdx].isValueArea = true;
+
+      // Expand 70% Value Area (VAH / VAL) around POC
+      const targetVaVol = grandTotalVol * 0.7;
+      let accVol = bins[pocIdx].totalVol;
+      let lowPtr = pocIdx;
+      let highPtr = pocIdx;
+
+      while (accVol < targetVaVol && (lowPtr > 0 || highPtr < numBins - 1)) {
+        const nextHighVol = highPtr < numBins - 1 ? bins[highPtr + 1].totalVol : -1;
+        const nextLowVol = lowPtr > 0 ? bins[lowPtr - 1].totalVol : -1;
+        if (nextHighVol >= nextLowVol && highPtr < numBins - 1) {
+          highPtr++;
+          bins[highPtr].isValueArea = true;
+          accVol += bins[highPtr].totalVol;
+        } else if (lowPtr > 0) {
+          lowPtr--;
+          bins[lowPtr].isValueArea = true;
+          accVol += bins[lowPtr].totalVol;
+        } else {
+          break;
+        }
+      }
+
+      currentPoc = Number(bins[pocIdx].mid.toFixed(2));
+      currentVah = Number(bins[highPtr].high.toFixed(2));
+      currentVal = Number(bins[lowPtr].low.toFixed(2));
+      currentVolumeProfile = bins;
+
+      // Update UI badges with visible range metrics
+      document.getElementById("vpVah").textContent = `$${currentVah.toFixed(2)}`;
+      document.getElementById("vpPoc").textContent = `$${currentPoc.toFixed(2)}`;
+      document.getElementById("vpVal").textContent = `$${currentVal.toFixed(2)}`;
+      document.getElementById("vpBarCount").textContent = `${visibleBars.length} 根`;
+      document.getElementById("topPoc").textContent = `$${currentPoc.toFixed(2)}`;
+      document.getElementById("legendPoc").textContent = `$${currentPoc.toFixed(2)}`;
+      document.getElementById("btnPocVal").textContent = currentPoc.toFixed(2);
+
+      const netDeltaM = ((totalUpVol - totalDownVol) / 1e6).toFixed(2);
+      const deltaEl = document.getElementById("legendDelta");
+      if (deltaEl) {
+        deltaEl.textContent = `${netDeltaM >= 0 ? "+" : ""}${netDeltaM}M`;
+        deltaEl.className = netDeltaM >= 0 ? "text-emerald-400" : "text-rose-400";
+      }
+
+      if (pocPriceLine) {
+        pocPriceLine.applyOptions({ price: currentPoc });
+      }
+    }
+
+    function drawVolumeProfileOverlay() {
+      const canvas = document.getElementById("vpCanvas");
+      const wrapper = document.getElementById("chartWrapper");
+      if (!canvas || !wrapper || !candleSeries) return;
+
+      const dpr = window.devicePixelRatio || 1;
+      const width = wrapper.clientWidth;
+      const height = wrapper.clientHeight;
+
+      if (canvas.width !== Math.floor(width * dpr) || canvas.height !== Math.floor(height * dpr)) {
+        canvas.width = Math.floor(width * dpr);
+        canvas.height = Math.floor(height * dpr);
+      }
+
+      const ctx = canvas.getContext("2d");
+      ctx.save();
+      ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, width, height);
+
+      // Reserve right price scale width (~64px)
+      const priceScaleWidth = 64;
+      const rightEdgeX = width - priceScaleWidth;
+      const maxBarWidth = Math.min(185, Math.max(110, width * 0.22));
+
+      // 1. Draw Dynamic Visible-Range Volume Profile (VRVP) Aligned with Price Coordinates
+      const showVrvp = document.getElementById("vrvpToggle")?.checked !== false;
+      if (showVrvp && currentVolumeProfile && currentVolumeProfile.length > 0) {
+        let maxVol = 0;
+        for (const b of currentVolumeProfile) {
+          if (b.totalVol > maxVol) maxVol = b.totalVol;
+        }
+
+        // Draw Value Area (VAH ~ VAL) subtle shaded band
+        const yVah = candleSeries.priceToCoordinate(currentVah);
+        const yVal = candleSeries.priceToCoordinate(currentVal);
+        if (yVah !== null && yVal !== null) {
+          const topY = Math.min(yVah, yVal);
+          const bandH = Math.abs(yVal - yVah);
+          ctx.fillStyle = "rgba(6, 182, 212, 0.05)";
+          ctx.fillRect(rightEdgeX - maxBarWidth - 8, topY, maxBarWidth + 8, bandH);
+
+          // VAH & VAL horizontal guide ticks
+          ctx.strokeStyle = "rgba(6, 182, 212, 0.45)";
+          ctx.lineWidth = 1;
+          ctx.setLineDash([3, 3]);
+          ctx.beginPath();
+          ctx.moveTo(rightEdgeX - maxBarWidth - 12, yVah);
+          ctx.lineTo(rightEdgeX, yVah);
+          ctx.moveTo(rightEdgeX - maxBarWidth - 12, yVal);
+          ctx.lineTo(rightEdgeX, yVal);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+
+        // Draw each price bin bar (Up Volume in Emerald + Down Volume in Rose)
+        for (const bin of currentVolumeProfile) {
+          const yHigh = candleSeries.priceToCoordinate(bin.high);
+          const yLow = candleSeries.priceToCoordinate(bin.low);
+          if (yHigh === null || yLow === null) continue;
+
+          const topY = Math.min(yHigh, yLow) + 0.8;
+          const barH = Math.max(2.0, Math.abs(yLow - yHigh) - 1.6);
+          const totalW = maxVol > 0 ? (bin.totalVol / maxVol) * maxBarWidth : 0;
+          if (totalW < 1) continue;
+
+          const upW = bin.totalVol > 0 ? (bin.upVol / bin.totalVol) * totalW : 0;
+          const downW = Math.max(0, totalW - upW);
+
+          const alpha = bin.isPoc ? 0.88 : bin.isValueArea ? 0.56 : 0.25;
+
+          // Down Volume (Left segment from rightEdgeX - totalW)
+          const startX = rightEdgeX - totalW;
+          ctx.fillStyle = `rgba(244, 63, 94, ${alpha})`;
+          ctx.fillRect(startX, topY, downW, barH);
+
+          // Up Volume (Right segment adjacent to price axis)
+          ctx.fillStyle = `rgba(16, 185, 129, ${alpha})`;
+          ctx.fillRect(startX + downW, topY, upW, barH);
+
+          // Highlight POC bin with neon pink border
+          if (bin.isPoc) {
+            ctx.strokeStyle = "#ec4899";
+            ctx.lineWidth = 1.5;
+            ctx.strokeRect(startX, topY, totalW, barH);
+          }
+        }
+      }
+
+      // 2. Draw Shaded Risk/Reward Zones & Interactive Drag Handles for Entry / Stop / TP
+      const yEntry = candleSeries.priceToCoordinate(bracketState.entry);
+      const yStop = candleSeries.priceToCoordinate(bracketState.stop);
+      const yTp = candleSeries.priceToCoordinate(bracketState.tp);
+
+      if (yEntry !== null && yStop !== null) {
+        const topRiskY = Math.min(yEntry, yStop);
+        const riskH = Math.abs(yStop - yEntry);
+        ctx.fillStyle = "rgba(239, 83, 80, 0.055)";
+        ctx.fillRect(0, topRiskY, rightEdgeX, riskH);
+      }
+
+      if (yEntry !== null && yTp !== null) {
+        const topProfitY = Math.min(yEntry, yTp);
+        const profitH = Math.abs(yTp - yEntry);
+        ctx.fillStyle = "rgba(38, 166, 154, 0.055)";
+        ctx.fillRect(0, topProfitY, rightEdgeX, profitH);
+      }
+
+      // Helper to draw interactive draggable pill handle on each line
+      function drawDraggableHandle(yCoord, key, bgColor, borderColor, labelText) {
+        if (yCoord === null || yCoord < 8 || yCoord > height - 24) return;
+        const isActive = hoveredLineKey === key || draggingLineKey === key;
+
+        // Highlight glow line when hovered or dragged
+        if (isActive) {
+          ctx.strokeStyle = borderColor;
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.moveTo(0, yCoord);
+          ctx.lineTo(rightEdgeX, yCoord);
+          ctx.stroke();
+        }
+
+        ctx.font = "600 10.5px 'JetBrains Mono', monospace";
+        const textWidth = ctx.measureText(labelText).width;
+        const pillW = textWidth + 22;
+        const pillH = 20;
+        const pillX = 14;
+        const pillY = yCoord - pillH / 2;
+
+        ctx.fillStyle = bgColor;
+        ctx.strokeStyle = isActive ? "#ffffff" : borderColor;
+        ctx.lineWidth = isActive ? 1.6 : 1.0;
+
+        ctx.beginPath();
+        ctx.roundRect(pillX, pillY, pillW, pillH, 5);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = "#ffffff";
+        ctx.textBaseline = "middle";
+        ctx.fillText(`↕ ${labelText}`, pillX + 7, yCoord + 0.5);
+      }
+
+      drawDraggableHandle(
+        yTp,
+        "tp",
+        "rgba(6, 78, 59, 0.92)",
+        "#10b981",
+        `止盈 $${bracketState.tp.toFixed(2)} (+${bracketState.tpMult.toFixed(2)}x ATR | 1:${bracketState.rr}R)`
+      );
+      drawDraggableHandle(
+        yEntry,
+        "entry",
+        "rgba(30, 58, 138, 0.92)",
+        "#3b82f6",
+        `進場 $${bracketState.entry.toFixed(2)} (${bracketState.shares}股 · 拖動改價)`
+      );
+      drawDraggableHandle(
+        yStop,
+        "stop",
+        "rgba(127, 29, 29, 0.92)",
+        "#ef4444",
+        `止損 $${bracketState.stop.toFixed(2)} (-${bracketState.stopMult.toFixed(2)}x ATR · 拖動算倉)`
+      );
+
+      ctx.restore();
+    }
+
+    // -------------------------------------------------------------------------
+    // 6. Load Ticker Data & Refresh All UI Panels (Supports Live Local API + Sandbox)
+    // -------------------------------------------------------------------------
+    async function loadTickerData(ticker, tf) {
+      let data = generateMarketData(ticker, tf);
+
+      // If Local Python FastAPI Gateway is online, fetch real yfinance + pandas-ta candles
+      if (isLocalGatewayOnline) {
+        try {
+          const intervalMap = { "1m": "1m", "5m": "5m", "15m": "15m", "1H": "60m", "1D": "1d" };
+          const periodMap = { "1m": "5d", "5m": "1mo", "15m": "1mo", "1H": "3mo", "1D": "6mo" };
+          const apiInterval = intervalMap[tf] || "1d";
+          const apiPeriod = periodMap[tf] || "6mo";
+          const res = await fetch(
+            `${activeGatewayBaseUrl}/api/chart/${ticker}?period=${apiPeriod}&interval=${apiInterval}&extended_hours=${includeExtendedHours}`,
+            { headers: { "ngrok-skip-browser-warning": "true" } }
+          );
+          if (res.ok) {
+            const liveJson = await res.json();
+            if (liveJson.candles && liveJson.candles.length > 5) {
+              data.candles = liveJson.candles;
+              data.volumes = liveJson.volumes;
+              data.ema20Data = liveJson.ema20;
+              data.ema50Data = liveJson.ema50;
+              data.atrStopData = liveJson.atr_stop;
+              data.latestClose = liveJson.latest_close;
+              data.prevClose = liveJson.candles[liveJson.candles.length - 2]?.close || liveJson.latest_close;
+              data.latestAtr = liveJson.latest_atr;
+              data.latestEma20 = liveJson.ema20[liveJson.ema20.length - 1]?.value || liveJson.latest_close;
+              data.latestEma50 = liveJson.ema50[liveJson.ema50.length - 1]?.value || liveJson.latest_close;
+              data.latestAtrStop = liveJson.atr_stop[liveJson.atr_stop.length - 1]?.value || liveJson.latest_close;
+              data.pocPrice = liveJson.poc_price;
+              data.vahPrice = liveJson.vah_price;
+              data.valPrice = liveJson.val_price;
+            }
+          }
+        } catch (e) {
+          // Fallback seamlessly to built-in deterministic engine if local request fails
+        }
+      }
+
+      currentCandles = data.candles;
+      currentVolumeProfile = data.volumeProfile;
+      latestClose = data.latestClose;
+      latestAtr = data.latestAtr;
+      currentPoc = data.pocPrice;
+      currentVah = data.vahPrice;
+      currentVal = data.valPrice;
+
+      // Set Series Data
+      candleSeries.setData(data.candles);
+      volumeSeries.setData(data.volumes);
+      ema20Series.setData(data.ema20Data);
+      ema50Series.setData(data.ema50Data);
+      atrStopSeries.setData(data.atrStopData);
+
+      // Update POC Horizontal Line on Chart
+      if (pocPriceLine) candleSeries.removePriceLine(pocPriceLine);
+      pocPriceLine = candleSeries.createPriceLine({
+        price: currentPoc,
+        color: "#ec4899",
+        lineWidth: 1,
+        lineStyle: LightweightCharts.LineStyle.Solid,
+        axisLabelVisible: true,
+        title: "POC 籌碼密集點"
+      });
+
+      // Update Top Header Metrics
+      const chgPct = (((latestClose - data.prevClose) / data.prevClose) * 100).toFixed(2);
+      const isUp = chgPct >= 0;
+      const atrPct = ((latestAtr / latestClose) * 100).toFixed(2);
+
+      document.getElementById("topCompanyName").textContent = `${data.meta.name} (${data.meta.sector})`;
+      document.getElementById("topPrice").textContent = `$${latestClose.toFixed(2)}`;
+      const chgEl = document.getElementById("topChange");
+      chgEl.textContent = `${isUp ? "+" : ""}${chgPct}%`;
+      chgEl.className = `font-mono-num font-semibold ${isUp ? "text-emerald-400" : "text-red-400"}`;
+
+      document.getElementById("topAtr").innerHTML = `$${latestAtr.toFixed(2)} <span class="text-[10px] text-gray-400">(${atrPct}%)</span>`;
+      document.getElementById("topPoc").textContent = `$${currentPoc.toFixed(2)}`;
+      document.getElementById("topRs").innerHTML = `${data.meta.rsScore} <span class="text-[10px] text-emerald-400">▲強勢</span>`;
+
+      // Update Sub-Toolbar Legend & Floating Overlay
+      document.getElementById("overlaySymbol").textContent = `${ticker} · ${tf}${includeExtendedHours ? " (含盤前盤後)" : ""}`;
+      document.getElementById("legendEma20").textContent = `$${data.latestEma20.toFixed(2)}`;
+      document.getElementById("legendEma50").textContent = `$${data.latestEma50.toFixed(2)}`;
+      document.getElementById("legendAtrStop").textContent = `$${data.latestAtrStop.toFixed(2)}`;
+      document.getElementById("legendPoc").textContent = `$${currentPoc.toFixed(2)}`;
+
+      const lastC = data.candles[data.candles.length - 1];
+      document.getElementById("ohlcO").textContent = lastC.open.toFixed(2);
+      document.getElementById("ohlcH").textContent = lastC.high.toFixed(2);
+      document.getElementById("ohlcL").textContent = lastC.low.toFixed(2);
+      document.getElementById("ohlcC").textContent = lastC.close.toFixed(2);
+      document.getElementById("ohlcV").textContent = (lastC.volume / 1e6).toFixed(2) + "M";
+
+      document.getElementById("vpVah").textContent = `$${currentVah.toFixed(2)}`;
+      document.getElementById("vpPoc").textContent = `$${currentPoc.toFixed(2)}`;
+      document.getElementById("vpVal").textContent = `$${currentVal.toFixed(2)}`;
+
+      // Sync Right Sidebar ATR Order Panel Default Entry to Latest Price
+      document.getElementById("entryPriceInput").value = latestClose.toFixed(2);
+      document.getElementById("atrRefBadge").textContent = `14D ATR = $${latestAtr.toFixed(2)}`;
+      document.getElementById("btnPocVal").textContent = currentPoc.toFixed(2);
+
+      recalculateBracket(true);
+      renderCommitteePanel(ticker, data.meta);
+      renderOrdersTable();
+
+      setTimeout(() => {
+        chart.timeScale().fitContent();
+        requestOverlayRender();
+      }, 50);
+    }
+
+    // -------------------------------------------------------------------------
+    // 7. Recalculate ATR Bracket Order & Draw Entry/SL/TP Price Lines
+    // -------------------------------------------------------------------------
+    function recalculateBracket(updateChartLines = true, overrideStopPrice = null, overrideTpPrice = null) {
+      const equity = parseFloat(document.getElementById("accountEquityInput").value) || 100000;
+      const riskPct = parseFloat(document.getElementById("riskPctSlider").value) || 1.0;
+      const entryPrice = parseFloat(document.getElementById("entryPriceInput").value) || latestClose;
+      const stopAtrMult = parseFloat(document.getElementById("stopAtrSlider").value) || 2.0;
+      const tpAtrMult = parseFloat(document.getElementById("tpAtrSlider").value) || 3.5;
+
+      const maxRiskDollar = equity * (riskPct / 100);
+      const stopPrice =
+        overrideStopPrice !== null
+          ? overrideStopPrice
+          : Math.max(0.01, entryPrice - Math.max(0.05, stopAtrMult * latestAtr));
+      const tpPrice =
+        overrideTpPrice !== null
+          ? overrideTpPrice
+          : entryPrice + tpAtrMult * latestAtr;
+
+      const stopDistance = Math.max(0.05, entryPrice - stopPrice);
+      const tpDistance = Math.max(0.05, tpPrice - entryPrice);
+
+      const shares = Math.max(1, Math.floor(maxRiskDollar / stopDistance));
+      const posValue = shares * entryPrice;
+      const rrRatio = (tpDistance / stopDistance).toFixed(2);
+      const expectedGain = shares * tpDistance;
+
+      // Save to global bracketState for interactive canvas dragging
+      bracketState = {
+        entry: Number(entryPrice.toFixed(2)),
+        stop: Number(stopPrice.toFixed(2)),
+        tp: Number(tpPrice.toFixed(2)),
+        shares: shares,
+        stopMult: Number((stopDistance / latestAtr).toFixed(2)),
+        tpMult: Number((tpDistance / latestAtr).toFixed(2)),
+        rr: rrRatio
+      };
+
+      // Update UI Labels
+      document.getElementById("riskPctLabel").textContent = `${riskPct.toFixed(2)}%`;
+      document.getElementById("maxRiskDollarDisplay").textContent = `$${maxRiskDollar.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+      document.getElementById("stopMultLabel").textContent = `-${bracketState.stopMult.toFixed(2)}x ATR ($${stopPrice.toFixed(2)})`;
+      document.getElementById("tpMultLabel").textContent = `+${bracketState.tpMult.toFixed(2)}x ATR ($${tpPrice.toFixed(2)})`;
+
+      document.getElementById("calcShares").textContent = shares.toLocaleString();
+      document.getElementById("calcPositionValue").textContent = `($${Math.round(posValue).toLocaleString()})`;
+      document.getElementById("calcRR").textContent = `1 : ${rrRatio} R`;
+
+      document.getElementById("boxEntry").textContent = `$${entryPrice.toFixed(2)}`;
+      document.getElementById("boxStop").textContent = `$${stopPrice.toFixed(2)}`;
+      document.getElementById("boxTp").textContent = `$${tpPrice.toFixed(2)}`;
+
+      document.getElementById("perShareRisk").textContent = `$${stopDistance.toFixed(2)}`;
+      document.getElementById("expectedProfit").textContent = `+$${expectedGain.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+      // Update or Create Horizontal Price Lines on Chart without recreating on every drag pixel
+      if (updateChartLines && candleSeries) {
+        const entryOpts = {
+          price: bracketState.entry,
+          color: "#3b82f6",
+          lineWidth: 2,
+          lineStyle: LightweightCharts.LineStyle.Solid,
+          axisLabelVisible: true,
+          title: `進場 (${shares}股)`
+        };
+        const stopOpts = {
+          price: bracketState.stop,
+          color: "#ef5350",
+          lineWidth: 1,
+          lineStyle: LightweightCharts.LineStyle.Dashed,
+          axisLabelVisible: true,
+          title: `止損 -${bracketState.stopMult.toFixed(2)}x ATR`
+        };
+        const tpOpts = {
+          price: bracketState.tp,
+          color: "#26a69a",
+          lineWidth: 1,
+          lineStyle: LightweightCharts.LineStyle.Dashed,
+          axisLabelVisible: true,
+          title: `止盈 +${bracketState.tpMult.toFixed(2)}x ATR`
+        };
+
+        if (!entryPriceLine) entryPriceLine = candleSeries.createPriceLine(entryOpts);
+        else entryPriceLine.applyOptions(entryOpts);
+
+        if (!stopPriceLine) stopPriceLine = candleSeries.createPriceLine(stopOpts);
+        else stopPriceLine.applyOptions(stopOpts);
+
+        if (!tpPriceLine) tpPriceLine = candleSeries.createPriceLine(tpOpts);
+        else tpPriceLine.applyOptions(tpOpts);
+
+        requestOverlayRender();
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // 8. Render 5-Persona Investment Committee Cards
+    // -------------------------------------------------------------------------
+    function renderCommitteePanel(ticker, meta) {
+      document.getElementById("committeeHeaderTitle").textContent = `${ticker} 五人投資委員會綜合評級`;
+      document.getElementById("committeeTotalScore").textContent = meta.committeeScore;
+      document.getElementById("committeeConsensus").textContent = meta.consensus;
+
+      const container = document.getElementById("personaCardsContainer");
+      container.innerHTML = meta.personas.map((p) => {
+        const badgeClass =
+          p.color === "emerald"
+            ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30"
+            : p.color === "amber"
+            ? "bg-amber-500/15 text-amber-400 border-amber-500/30"
+            : "bg-cyan-500/15 text-cyan-400 border-cyan-500/30";
+
+        const barColor =
+          p.color === "emerald" ? "bg-emerald-500" : p.color === "amber" ? "bg-amber-500" : "bg-cyan-400";
+
+        return `
+          <div class="bg-[#181d2a] border border-[#2a2e39] rounded-lg p-3 space-y-1.5">
+            <div class="flex items-center justify-between">
+              <div>
+                <span class="font-bold text-white text-xs">${p.name}</span>
+                <span class="text-[10px] text-gray-400 ml-1.5">${p.role}</span>
+              </div>
+              <span class="text-[10px] px-2 py-0.5 rounded border font-mono-num font-semibold ${badgeClass}">
+                ${p.score}分 · ${p.stance}
+              </span>
+            </div>
+            <div class="w-full h-1.5 bg-[#0b0e14] rounded-full overflow-hidden">
+              <div class="h-full ${barColor}" style="width: ${p.score}%"></div>
+            </div>
+            <p class="text-[11px] text-gray-300 leading-relaxed pt-0.5">${p.comment}</p>
+          </div>
+        `;
+      }).join("");
+    }
+
+    // -------------------------------------------------------------------------
+    // 9. Submit Order & Working Orders Table Management
+    // -------------------------------------------------------------------------
+    function buildCurrentOrderPayload() {
+      const entry = parseFloat(document.getElementById("entryPriceInput").value) || latestClose;
+      const stopAtrMult = parseFloat(document.getElementById("stopAtrSlider").value) || 2.0;
+      const tpAtrMult = parseFloat(document.getElementById("tpAtrSlider").value) || 3.5;
+      const stop = Number((entry - stopAtrMult * latestAtr).toFixed(2));
+      const tp = Number((entry + tpAtrMult * latestAtr).toFixed(2));
+      const shares = parseInt(document.getElementById("calcShares").textContent.replace(/,/g, ""), 10) || 10;
+      const orderType = document.getElementById("orderTypeSelect").value;
+
+      return {
+        broker_gateway: "FUTU_OPEND_127.0.0.1:11111",
+        symbol: `US.${currentTicker}`,
+        order_mode: orderType,
+        side: "BUY",
+        qty: shares,
+        entry_limit_price: entry,
+        atr_14_reference: latestAtr,
+        bracket_legs: {
+          stop_loss: {
+            trigger_price: stop,
+            atr_multiplier: stopAtrMult,
+            trailing_amount: Number((stopAtrMult * latestAtr).toFixed(2))
+          },
+          take_profit: {
+            limit_price: tp,
+            atr_multiplier: tpAtrMult
+          }
+        },
+        extended_hours: includeExtendedHours,
+        timestamp: new Date().toISOString()
+      };
+    }
+
+    async function submitBracketOrder() {
+      const payload = buildCurrentOrderPayload();
+      const nowStr = new Date().toTimeString().split(" ")[0];
+      const rrRatio = (
+        payload.bracket_legs.take_profit.atr_multiplier /
+        payload.bracket_legs.stop_loss.atr_multiplier
+      ).toFixed(2);
+
+      let orderId = "FUTU-" + Math.floor(10000 + Math.random() * 90000);
+      let statusLabel = "WORKING";
+
+      if (isLocalGatewayOnline) {
+        try {
+          const res = await fetch(`${activeGatewayBaseUrl}/api/order/bracket`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "ngrok-skip-browser-warning": "true"
+            },
+            body: JSON.stringify(payload)
+          });
+          if (res.ok) {
+            const resJson = await res.json();
+            orderId = resJson.entry_order_id || orderId;
+            statusLabel = resJson.status || "SUBMITTED";
+          }
+        } catch (err) {
+          statusLabel = "SIMULATED_LOCAL";
+        }
+      }
+
+      const newOrder = {
+        id: orderId,
+        time: nowStr,
+        ticker: currentTicker,
+        type: payload.order_mode,
+        shares: payload.qty,
+        entry: payload.entry_limit_price,
+        stop: payload.bracket_legs.stop_loss.trigger_price,
+        tp: payload.bracket_legs.take_profit.limit_price,
+        rr: `1 : ${rrRatio}`,
+        status: statusLabel
+      };
+
+      workingOrders.unshift(newOrder);
+      renderOrdersTable();
+      showToast(`✅ 已發送 ${currentTicker} 條件單 (${newOrder.shares}股 @ $${newOrder.entry.toFixed(2)} | 單號 ${newOrder.id}) 至網關監控台`);
+    }
+
+    function renderOrdersTable() {
+      const tbody = document.getElementById("ordersTableBody");
+      document.getElementById("orderCountBadge").textContent = `${workingOrders.length} 筆監控中`;
+
+      if (workingOrders.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="10" class="text-center py-6 text-gray-500">目前無活動中的本地網關條件單，請由右側面板或點擊圖表建立。</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = workingOrders.map((o, idx) => {
+        const refPrice = o.ticker === currentTicker ? latestClose : o.entry;
+        const pnl = (refPrice - o.entry) * o.shares;
+        const pnlStr = `${pnl >= 0 ? "+" : ""}$${pnl.toFixed(2)}`;
+        const pnlColor = pnl >= 0 ? "text-emerald-400" : "text-red-400";
+
+        return `
+          <tr class="hover:bg-[#1a2030] transition">
+            <td class="py-1.5 px-3 text-gray-400">${o.time}</td>
+            <td class="py-1.5 px-2 font-bold text-white">${o.ticker}</td>
+            <td class="py-1.5 px-2"><span class="px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-300 text-[10px]">${o.type}</span></td>
+            <td class="py-1.5 px-2 text-white font-semibold">${o.shares}</td>
+            <td class="py-1.5 px-2 text-blue-300 font-semibold">$${o.entry.toFixed(2)}</td>
+            <td class="py-1.5 px-2 text-red-400 font-semibold">$${o.stop.toFixed(2)}</td>
+            <td class="py-1.5 px-2 text-emerald-400 font-semibold">$${o.tp.toFixed(2)}</td>
+            <td class="py-1.5 px-2 text-gray-300">${o.rr}</td>
+            <td class="py-1.5 px-2 font-semibold ${pnlColor}">${pnlStr} <span class="text-[10px] text-gray-400 ml-1">[監控中]</span></td>
+            <td class="py-1.5 px-2 text-right">
+              <button onclick="removeOrder(${idx})" class="px-2 py-0.5 rounded bg-red-500/15 hover:bg-red-500/30 text-red-300 text-[10px]">撤單</button>
+            </td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    function removeOrder(index) {
+      workingOrders.splice(index, 1);
+      renderOrdersTable();
+    }
+
+    function clearOrders() {
+      workingOrders = [];
+      renderOrdersTable();
+    }
+
+    // -------------------------------------------------------------------------
+    // 10. Real-Time Live Tick Simulation Engine
+    // -------------------------------------------------------------------------
+    function startLiveTickStream() {
+      if (liveTickInterval) clearInterval(liveTickInterval);
+      liveTickInterval = setInterval(() => {
+        if (!isLiveTickActive || currentCandles.length === 0) return;
+
+        const lastBar = currentCandles[currentCandles.length - 1];
+        const delta = (Math.random() - 0.492) * (latestAtr * 0.09);
+        const newClose = Number(Math.max(1, lastBar.close + delta).toFixed(2));
+
+        lastBar.close = newClose;
+        if (newClose > lastBar.high) lastBar.high = newClose;
+        if (newClose < lastBar.low) lastBar.low = newClose;
+        lastBar.volume += Math.floor(Math.random() * 12000);
+
+        latestClose = newClose;
+        candleSeries.update(lastBar);
+
+        // Update Top Price & P&L in real time
+        const prevBar = currentCandles[currentCandles.length - 2] || lastBar;
+        const chgPct = (((latestClose - prevBar.close) / prevBar.close) * 100).toFixed(2);
+        const isUp = chgPct >= 0;
+
+        document.getElementById("topPrice").textContent = `$${latestClose.toFixed(2)}`;
+        const chgEl = document.getElementById("topChange");
+        chgEl.textContent = `${isUp ? "+" : ""}${chgPct}%`;
+        chgEl.className = `font-mono-num font-semibold ${isUp ? "text-emerald-400" : "text-red-400"}`;
+
+        document.getElementById("ohlcC").textContent = latestClose.toFixed(2);
+        renderOrdersTable();
+        requestOverlayRender();
+      }, 1100);
+    }
+
+    function toggleLiveTick() {
+      isLiveTickActive = !isLiveTickActive;
+      const btn = document.getElementById("liveTickBtn");
+      const dot = document.getElementById("liveDot");
+      const text = document.getElementById("liveTickText");
+
+      if (isLiveTickActive) {
+        btn.className = "flex items-center gap-1.5 px-2.5 py-1 rounded bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/25 transition font-medium";
+        dot.className = "w-2 h-2 rounded-full bg-emerald-400 live-dot";
+        text.textContent = "實盤跳動模擬: ON";
+      } else {
+        btn.className = "flex items-center gap-1.5 px-2.5 py-1 rounded bg-[#1e222d] border border-[#2a2e39] text-gray-400 hover:text-white transition font-medium";
+        dot.className = "w-2 h-2 rounded-full bg-gray-500";
+        text.textContent = "實盤跳動模擬: OFF";
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // 11. UI Interaction Helpers (Tabs, Tickers, Timeframes, Modal)
+    // -------------------------------------------------------------------------
+    function switchTicker(ticker) {
+      currentTicker = ticker.toUpperCase();
+      document.querySelectorAll(".ticker-btn").forEach((btn) => {
+        if (btn.dataset.ticker === currentTicker) {
+          btn.className = "ticker-btn px-2.5 py-1 rounded font-mono-num font-semibold transition bg-[#2962ff] text-white shadow-sm";
+        } else {
+          btn.className = "ticker-btn px-2.5 py-1 rounded font-mono-num font-semibold transition bg-[#1e222d] text-gray-300 hover:bg-[#2a2e39]";
+        }
+      });
+      loadTickerData(currentTicker, currentTimeframe);
+    }
+
+    function handleCustomSearch() {
+      const val = document.getElementById("customTickerInput").value.trim().toUpperCase();
+      if (!val) return;
+      switchTicker(val);
+    }
+
+    function changeTimeframe(tf) {
+      currentTimeframe = tf;
+      document.querySelectorAll(".tf-btn").forEach((btn) => {
+        if (btn.dataset.tf === tf) {
+          btn.className = "tf-btn px-2 py-0.5 rounded font-mono-num bg-[#2962ff] text-white font-semibold";
+        } else {
+          btn.className = "tf-btn px-2 py-0.5 rounded font-mono-num text-gray-400 hover:text-white";
+        }
+      });
+      loadTickerData(currentTicker, currentTimeframe);
+    }
+
+    function toggleExtendedHours() {
+      includeExtendedHours = document.getElementById("extHoursToggle").checked;
+      loadTickerData(currentTicker, currentTimeframe);
+    }
+
+    function syncEntryToLastPrice() {
+      document.getElementById("entryPriceInput").value = latestClose.toFixed(2);
+      recalculateBracket(true);
+    }
+
+    function setEntryToPoc() {
+      document.getElementById("entryPriceInput").value = currentPoc.toFixed(2);
+      recalculateBracket(true);
+      showToast(`🎯 已將進場限價對齊當前可視範圍 POC: $${currentPoc.toFixed(2)}`);
+    }
+
+    function snapStopBelowVal() {
+      const targetStop = Math.max(0.5, currentVal - 0.5 * latestAtr);
+      if (targetStop >= bracketState.entry) {
+        showToast(`⚠️ 當前 VAL ($${currentVal.toFixed(2)}) 高於進場價，請先拉高進場價`);
+        return;
+      }
+      const stopDist = bracketState.entry - targetStop;
+      const newMult = Math.min(5.0, Math.max(0.25, stopDist / latestAtr));
+      document.getElementById("stopAtrSlider").value = newMult.toFixed(2);
+      recalculateBracket(true, targetStop, null);
+      showToast(`🛡️ 已將止損設於可視價值區低點 (VAL - 0.5 ATR): $${targetStop.toFixed(2)}`);
+    }
+
+    function adjustEntry(delta) {
+      const cur = parseFloat(document.getElementById("entryPriceInput").value) || latestClose;
+      document.getElementById("entryPriceInput").value = Math.max(0.5, cur + delta).toFixed(2);
+      recalculateBracket(true);
+    }
+
+    function switchSidebarTab(tab) {
+      const btnOrder = document.getElementById("tabBtnOrder");
+      const btnComm = document.getElementById("tabBtnCommittee");
+      const panelOrder = document.getElementById("panelOrder");
+      const panelComm = document.getElementById("panelCommittee");
+
+      if (tab === "order") {
+        btnOrder.className = "py-2 rounded font-semibold text-xs transition bg-[#2962ff] text-white shadow";
+        btnComm.className = "py-2 rounded font-semibold text-xs transition text-gray-400 hover:text-white";
+        panelOrder.classList.remove("hidden");
+        panelComm.classList.add("hidden");
+      } else {
+        btnComm.className = "py-2 rounded font-semibold text-xs transition bg-[#2962ff] text-white shadow";
+        btnOrder.className = "py-2 rounded font-semibold text-xs transition text-gray-400 hover:text-white";
+        panelComm.classList.remove("hidden");
+        panelOrder.classList.add("hidden");
+      }
+    }
+
+    function showToast(msg) {
+      const toast = document.getElementById("orderStatusToast");
+      toast.textContent = msg;
+      toast.classList.remove("hidden");
+      setTimeout(() => toast.classList.add("hidden"), 4000);
+    }
+
+    function openPayloadModal() {
+      const payload = buildCurrentOrderPayload();
+      document.getElementById("payloadCodeBlock").textContent = JSON.stringify(payload, null, 2);
+      const modal = document.getElementById("payloadModal");
+      modal.classList.remove("hidden");
+      modal.classList.add("flex");
+    }
+
+    function closePayloadModal() {
+      const modal = document.getElementById("payloadModal");
+      modal.classList.add("hidden");
+      modal.classList.remove("flex");
+    }
+
+    function copyPayloadText() {
+      const code = document.getElementById("payloadCodeBlock").textContent;
+      const tempArea = document.createElement("textarea");
+      tempArea.value = code;
+      document.body.appendChild(tempArea);
+      tempArea.select();
+      document.execCommand("copy");
+      document.body.removeChild(tempArea);
+
+      const btn = document.getElementById("copyPayloadBtn");
+      btn.textContent = "✓ 已複製 JSON 封包";
+      setTimeout(() => (btn.textContent = "複製 JSON 封包"), 2000);
+    }
+
+    // -------------------------------------------------------------------------
+    // 12. Boot Application on Window Load
+    // -------------------------------------------------------------------------
+    window.onload = function () {
+      initChart();
+      loadTickerData("AVAV", "1D");
+      startLiveTickStream();
+      checkLocalBackendGateway(false);
+    };
+  </script>
+
+
+      <script>
+        (function() {
+          // The root element's background fills the whole page. As in CSS,
+          // the body's background is used when the root element has none.
+          function getPageBackgroundColor() {
+            var docStyle = window.getComputedStyle(document.documentElement);
+            var color = docStyle.backgroundColor;
+            if ((color === 'rgba(0, 0, 0, 0)' || color === 'transparent') &&
+                docStyle.backgroundImage === 'none' && document.body) {
+              color = window.getComputedStyle(document.body).backgroundColor;
+            }
+            return color || '';
+          }
+
+          var lastReportedColor = '';
+          function reportBackgroundColor() {
+            try {
+              var color = getPageBackgroundColor();
+              if (color === lastReportedColor) return;
+              lastReportedColor = color;
+              window.parent.postMessage({
+                type: 'ATARI_CODE_EMBED_BACKGROUND_COLOR',
+                backgroundColor: color
+              }, '*');
+            } catch (e) {}
+          }
+
+          // The page background usually changes through an attribute on html
+          // or body (for example a theme class), a style sheet in head, or the
+          // system color scheme.
+          if (typeof MutationObserver !== 'undefined') {
+            var observer = new MutationObserver(reportBackgroundColor);
+            observer.observe(document.documentElement, {attributes: true});
+            if (document.body) {
+              observer.observe(document.body, {attributes: true});
+            }
+            if (document.head) {
+              observer.observe(document.head, {
+                attributes: true,
+                childList: true,
+                subtree: true,
+                characterData: true
+              });
+            }
+          }
+          var colorSchemeQuery =
+              window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)');
+          if (colorSchemeQuery && colorSchemeQuery.addEventListener) {
+            colorSchemeQuery.addEventListener('change', reportBackgroundColor);
+          }
+          window.addEventListener('load', reportBackgroundColor);
+          window.addEventListener('transitionend', reportBackgroundColor);
+          window.addEventListener('animationend', reportBackgroundColor);
+          reportBackgroundColor();
+        })();
+      </script>
+    </body></html>
